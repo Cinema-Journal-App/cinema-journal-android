@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.test.core.app.ActivityScenario
@@ -191,13 +192,7 @@ class PredictiveBackTest {
     }
 
     // 从系统边缘注入触摸，直接向 dispatcher 发送进度无法检测窗口回调缺失。
-    @Test fun systemEdgeMovesWholeDetailBeforeRelease() {
-        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 35 &&
-            Settings.Secure.getInt(app.contentResolver, "navigation_mode", -1) == 2)
-        click("film-p02")
-        settle()
-        val restWidth = rootWin().width
-        val screen = node("details").fetchSemanticsNode().boundsInWindow
+    private fun swipeSystemBack(screen: Rect, beforeRelease: () -> Unit = {}) {
         val down = SystemClock.uptimeMillis()
         fun touch(action: Int, x: Float) {
             touchScreen(down, action, x, screen.center.y)
@@ -206,17 +201,46 @@ class PredictiveBackTest {
         touch(MotionEvent.ACTION_DOWN, 1f)
         try {
             for (i in 1..14) touch(MotionEvent.ACTION_MOVE, screen.width * i * .022f)
+            beforeRelease()
+        } finally {
+            touch(MotionEvent.ACTION_UP, screen.width * .31f)
+        }
+    }
+
+    @Test fun systemEdgeMovesWholeDetailBeforeRelease() {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 35 &&
+            Settings.Secure.getInt(app.contentResolver, "navigation_mode", -1) == 2)
+        click("film-p02")
+        settle()
+        val restWidth = rootWin().width
+        swipeSystemBack(rootWin()) {
             compose.waitUntil(3000) {
                 compose.mainClock.advanceTimeByFrame()
                 has("detailRoot") && rootWin().width < restWidth - 2f
             }
             assertTrue(rootWin().width < restWidth - 2f)
             assertEquals("p02", model.state.value.detail?.current)
-        } finally {
-            touch(MotionEvent.ACTION_UP, screen.width * .31f)
         }
         compose.waitUntil(4000) { model.state.value.detail == null && has("stats") }
         assertEquals(listOf(Page.Home), model.state.value.screens)
+    }
+
+    @Test fun systemBackLeavesHomeAfterReturningFromStats() {
+        Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 34 &&
+            Settings.Secure.getInt(app.contentResolver, "navigation_mode", -1) == 2)
+        click("stats")
+        swipeSystemBack(node("statsPager").fetchSemanticsNode().boundsInWindow)
+        compose.waitUntil(4000) {
+            compose.mainClock.advanceTimeByFrame()
+            model.state.value.screens == listOf(Page.Home)
+        }
+        settle()
+        scenario.onActivity {
+            assertFalse(it.onBackPressedDispatcher.hasEnabledCallbacks())
+            assertEquals(Lifecycle.State.RESUMED, it.lifecycle.currentState)
+        }
+        swipeSystemBack(node("feed").fetchSemanticsNode().boundsInWindow)
+        compose.waitUntil(4000) { scenario.state <= Lifecycle.State.CREATED }
     }
 
     @Test fun outgoingHomeCannotOpenFilmUnderStats() {

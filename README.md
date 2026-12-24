@@ -61,7 +61,7 @@ scripts/build.sh
 从屏幕左侧或右侧慢慢滑入，观影统计会露出下方的首页，影片详情中的海报会向原来的位置收拢。平板双栏布局会按海报两侧的留白限制横移，避免预览时裁掉海报。拖回边缘可取消，松手后由系统决定是否返回。
 
 - **OPPO · ColorOS 17**　部分设备首次打开页面时收不到连续的返回进度，松手后页面才开始动。[JournalActivity](app/src/main/kotlin/app/yingjian/android/MainActivity.kt) 在每个 OPPO 窗口首次获得焦点时将原有窗口参数重新提交一次，恢复系统的进度回调。
-- **小米、Redmi、POCO · HyperOS**　MIX Flip 2 内屏和小米平板 7 Ultra 上，手指只滑出一小段，页面就已接近退完。在 Android 14 及以上的这些品牌设备上，[XiaomiBackDispatcher](app/src/main/kotlin/app/yingjian/android/BackMotion.kt) 从手势起点计算水平位移，只有系统进度超前时才限制预览。手机窄屏随手指等距移动，平板、横屏和分屏按当前窗口宽度计算，超过 412 dp 的长距离拖动逐渐放缓。小折叠外屏沿用系统行为。
+- **小米、Redmi、POCO · HyperOS**　MIX Flip 2 内屏和小米平板 7 Ultra 上，手指只滑出一小段，页面就已接近退完。Android 14 及以上版本先由系统注册首页返回桌面的回调，再由 [XiaomiBackDispatcher](app/src/main/kotlin/app/yingjian/android/BackMotion.kt) 根据手指水平位移限制应用内超前的预览进度。窄屏随手指等距移动，平板、横屏和分屏按当前窗口宽度计算，超过 412 dp 的长距离拖动逐渐放缓。小折叠外屏沿用系统行为。
 
 ## 数据与隐私
 

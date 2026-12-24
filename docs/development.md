@@ -34,6 +34,7 @@ python3 scripts/render-privacy.py > ../movie-tracker/public/privacy-android.html
 - `Toolbar` 在普通切页时固定顶栏按钮，返回手势期间让顶栏随页面移动。`BarSlot` 保留每页的控件，窗口和页面共用同一个显示位置开关。
 - OPPO 设备首次获得窗口焦点时重新提交窗口参数，恢复 ColorOS 17 的连续返回进度。左右边缘全部由系统处理。`systemEdgeMovesWholeDetailBeforeRelease` 在手势导航下从屏幕边缘注入触摸，检查松手前的详情页宽度。
 - Android 14 及以上的小米、Redmi、POCO 设备上，`XiaomiBackDispatcher` 在侧滑开始时记录触点和当前窗口尺寸，跳过小折叠外屏。以手指位移计算预览进度上限。窗口宽度不超过 412 dp 时按宽度等比计算，更宽的窗口按 Android `BackTouchTracker` 的曲线逐渐减速。取消和提交由系统决定。`XiaomiBackTest` 检查厂商、品牌、平板横屏、分屏及回弹。`xiaomiPreviewFollowsTravelWhenSystemProgressSaturates` 用 MIX Flip 2 内屏的实测坐标覆盖两侧拖动、取消后换边和详情海报归位。
+- `JournalActivity` 在 `super.onCreate` 返回后才接入小米的进度修正。[Activity.onCreate](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/app/Activity.java#1898) 需要通过原始窗口注册系统默认返回回调，AndroidX 在随后的 `ON_CREATE` 注册应用内回调。`systemBackLeavesHomeAfterReturningFromStats` 连续注入两次系统边缘手势，检查统计页先回到首页，再由系统将影见移出前台。
 - `Search` 复用首页布局。`SearchSession` 保存组合条件和结果，详情按进入时的 ID 顺序翻页。点首页「部电影」进入 `TitleFixes`，可预览统一片名、手动改名和恢复已忽略的提示。
 - 点首页「家影院」打开 `Cinemas`，按城市与院线交叉筛选，进详情改名、调整城市或并入同城影院。点「座城市」进入 `Footprints`。总览用 Natural Earth 本地数据，街道图由 [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/) 按需加载 [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) 瓦片。地点查询使用 [Photon](https://github.com/komoot/photon)。应用无需设备定位权限，断网可查看列表、手动落点或输入经纬度。
 - `FilmSection` 展示资料、评分及换图入口。`FilmCatalog` 分开缓存影片资料、外部评分和三种尺寸的海报。`PosterMatcher` 最多并发 3 次自动搜索，写入时用最新快照检查手选结果。

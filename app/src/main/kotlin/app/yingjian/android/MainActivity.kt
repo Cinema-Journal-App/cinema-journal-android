@@ -62,11 +62,8 @@ abstract class JournalActivity : ComponentActivity() {
     private var xiaomiBack: OnBackInvokedDispatcher? = null
 
     @RequiresApi(33)
-    override fun getOnBackInvokedDispatcher(): OnBackInvokedDispatcher {
-        val system = super.getOnBackInvokedDispatcher()
-        if (Build.VERSION.SDK_INT < 34 || !isXiaomiDevice()) return system
-        return xiaomiBack ?: XiaomiBackDispatcher(system, this).also { xiaomiBack = it }
-    }
+    override fun getOnBackInvokedDispatcher(): OnBackInvokedDispatcher =
+        xiaomiBack ?: super.getOnBackInvokedDispatcher()
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -85,7 +82,11 @@ abstract class JournalActivity : ComponentActivity() {
     private val listener = AccessibilityManager.TouchExplorationStateChangeListener { reading = it }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Activity.onCreate 先在原始窗口注册返回桌面的系统回调。AndroidX 随后的 ON_CREATE 才接入进度修正。
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 34 && isXiaomiDevice()) {
+            xiaomiBack = XiaomiBackDispatcher(super.getOnBackInvokedDispatcher(), this)
+        }
         enableEdgeToEdge()
         reading = accessibility.isTouchExplorationEnabled
         accessibility.addTouchExplorationStateChangeListener(listener)
