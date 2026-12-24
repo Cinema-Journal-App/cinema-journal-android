@@ -47,6 +47,17 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 // 深侧滑可以在松手前预览落点，下拉及短侧滑从松手位置开始收束。
 internal fun gestureTurn(edge: Float, release: Float) = if (edge == 0f) release else minOf(release, .5f)
 
+// 双栏布局的海报靠近侧边，拖动峰值不超过海报在该侧的留白。
+internal fun detailSwipeX(width: Float, poster: Rect?, edge: Float, progress: Float): Float {
+    val room = when {
+        poster == null -> width
+        edge < 0f -> poster.left
+        else -> width - poster.right
+    }
+    val peak = minOf(width * .16f, room.coerceAtLeast(0f))
+    return edge * peak * 4f * progress * (1f - progress)
+}
+
 data class DetailFrame(
     val scale: Float,
     val translationX: Float,
@@ -98,7 +109,8 @@ fun detailPageFrame(
     val pulling = edgeSign == 0f
     val turn = gestureTurn(edgeSign, releaseProgress)
     val drag = minOf(p, turn)
-    val follow = if (pulling) followOffset else Offset(edgeSign * w * .64f * drag * (1f - drag), 0f)
+    val follow = if (pulling) followOffset else
+        Offset(detailSwipeX(w, posterLocal.takeIf { posterVisible }, edgeSign, drag), 0f)
     val dragScale = 1f - .24f * drag
     val landing = if (p > turn) landingCurve.transform(p.segment(turn, gestureLanding)) else 0f
     if (hasTarget) {

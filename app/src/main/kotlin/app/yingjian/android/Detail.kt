@@ -170,14 +170,15 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
     // 在共同父层上变换，海报、纸面和顶栏始终同步。
     Box(Modifier.fillMaxSize().graphicsLayer {
         val amount = entryDrag()
-        if (amount > 0f && poster != null) {
-            val center = poster.center - pageOriginRest
+        val localPoster = if (amount > 0f) poster?.translate(-pageOriginRest) else null
+        if (localPoster != null) {
+            val center = localPoster.center
             transformOrigin = TransformOrigin(center.x / size.width, center.y / size.height)
         }
         scaleX = 1f - .24f * amount
         scaleY = scaleX
         val edge = drag?.edge ?: 0f
-        translationX = edge * size.width * .64f * amount * (1f - amount)
+        translationX = detailSwipeX(size.width, localPoster, edge, amount)
         translationY = if (edge == 0f) pullResistancePx * amount / pullRange else 0f
     }) {
         Box(

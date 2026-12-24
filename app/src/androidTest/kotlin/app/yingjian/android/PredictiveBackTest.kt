@@ -4,6 +4,10 @@ import android.provider.Settings
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
@@ -21,7 +25,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.ViewModelProvider
+import androidx.navigationevent.OnBackInvokedDefaultInput
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.*
@@ -514,6 +520,72 @@ class PredictiveBackTest {
         assertEquals("p02", model.state.value.detail?.current)
         assertFalse(has("stats"))
         node("detailPoster").assertIsDisplayed()
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 34)
+    fun xiaomiPreviewFollowsTravelWhenSystemProgressSaturates() {
+        Assume.assumeTrue(motion)
+        val system = object : OnBackInvokedDispatcher {
+            var active: OnBackAnimationCallback? = null
+            override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
+                active = callback as OnBackAnimationCallback
+            }
+            override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) {
+                assertSame(active, callback)
+                active = null
+            }
+        }
+        lateinit var input: OnBackInvokedDefaultInput
+        scenario.onActivity {
+            input = OnBackInvokedDefaultInput(XiaomiBackDispatcher(system, it))
+            it.navigationEventDispatcher.addInput(input)
+        }
+        fun send(action: OnBackAnimationCallback.() -> Unit) {
+            compose.runOnIdle { checkNotNull(system.active).action() }
+            compose.mainClock.advanceTimeBy(96)
+            compose.waitForIdle()
+        }
+        click("stats")
+        fun panel() = node("statsPager").fetchSemanticsNode().boundsInWindow
+        val rest = panel()
+        val width = rest.width
+        val linear = minOf(width, 412f * app.resources.displayMetrics.density)
+        val initialRange = linear + .2f * (width - linear)
+        val scale = width / initialRange
+        fun left(x: Float, p: Float) = BackEvent(x, 600f, p, BackEvent.EDGE_LEFT)
+        fun right(x: Float, p: Float) = BackEvent(width - x, 600f, p, BackEvent.EDGE_RIGHT)
+        // MIX Flip 2 从 x=38 开始，x=158 时系统进度已经到 1，手指仍在继续移动。
+        send { onBackStarted(left(38f, 0f)) }
+        send { onBackProgressed(left(158f, 1f)) }
+        assertEquals(120f * scale, panel().left - rest.left, 2f)
+        send { onBackProgressed(left(258f, 1f)) }
+        assertEquals(220f * scale, panel().left - rest.left, 2f)
+        send { onBackProgressed(left(98f, 1f)) }
+        assertEquals(60f * scale, panel().left - rest.left, 2f)
+        send { onBackCancelled() }
+        settle()
+        assertEquals(rest, panel())
+        send { onBackStarted(right(96f, 0f)) }
+        send { onBackProgressed(right(112f, .19f)) }
+        assertEquals(16f * scale, rest.right - panel().right, 2f)
+        send { onBackProgressed(right(306f, 1f)) }
+        assertEquals(210f * scale, rest.right - panel().right, 2f)
+        send { onBackInvoked() }
+        settle()
+        assertEquals(listOf(Page.Home), model.state.value.screens)
+        assertNull(system.active)
+
+        click("film-p02")
+        val poster = posterWin()
+        send { onBackStarted(right(50f, 0f)) }
+        send { onBackProgressed(right(50f + initialRange * .2f, 1f)) }
+        assertEquals(poster.width * (1f - .24f * .2f), posterWin().width, 2f)
+        send { onBackCancelled() }
+        settle()
+        assertEquals(poster, posterWin())
+        scenario.onActivity { it.navigationEventDispatcher.removeInput(input) }
+        assertNull(system.active)
     }
 
     @Test fun statsPushAndBothBackEdgesMoveThePage() {
@@ -1612,6 +1684,13 @@ class PredictiveBackTest {
         val size = IntSize(2560, 1600)
         val posterLocal = Rect(180f, 260f, 420f, 602f)
         val targetRect = Rect(900f, 400f, 1050f, 613.75f)
+        // 双栏布局从右侧返回，在横移峰值处也要保留海报左边缘。
+        val held = detailPageFrame(
+            .5f, -1f, Offset.Zero, size, origin, posterLocal, true,
+            SourcePoster(targetRect, 12f, Unit), 32f, 24f, 20f
+        )
+        assertTrue(held.translationX < 0f)
+        assertTrue(posterLocal.center.x + held.translationX - posterLocal.width * held.scale / 2f >= 0f)
         val f = detailPageFrame(
             progress = 1f, edgeSign = -1f, followOffset = Offset(-120f, 0f),
             pageSize = size, pageOriginInWindow = origin, posterLocal = posterLocal,

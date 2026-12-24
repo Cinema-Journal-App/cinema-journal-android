@@ -4,8 +4,10 @@ import android.app.DatePickerDialog
 import android.os.Build
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowMetrics
 import android.window.BackEvent
 import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
@@ -53,6 +55,64 @@ import kotlin.math.abs
 import kotlin.math.sign
 
 internal val LocalReducedMotion = staticCompositionLocalOf { false }
+
+private val xiaomiBrands = setOf("xiaomi", "redmi", "poco")
+
+internal fun isXiaomiDevice(manufacturer: String = Build.MANUFACTURER, brand: String = Build.BRAND) =
+    manufacturer.lowercase() in xiaomiBrands || brand.lowercase() in xiaomiBrands
+
+// HyperOS 短滑就可能报满进度。以手势起点为准，只限制超前的预览，保留系统的取消回弹。
+@RequiresApi(34)
+internal fun BackEvent.limitToTouch(startX: Float, window: WindowMetrics?): BackEvent {
+    val width = window?.bounds?.width() ?: return this
+    if (width <= 0 || !startX.isFinite() || !touchX.isFinite()) return this
+    val distance = when (swipeEdge) {
+        BackEvent.EDGE_LEFT -> touchX - startX
+        BackEvent.EDGE_RIGHT -> startX - touchX
+        else -> return this
+    }.coerceIn(0f, width.toFloat())
+    // 沿用 Android BackTouchTracker 的宽屏曲线。前 412 dp 线性跟手，之后逐渐放缓。
+    val linearEnd = minOf(width.toFloat(), 412f * window.density)
+    val base = maxOf(linearEnd, distance)
+    val limit = distance / (base + (width - base) * .2f)
+    if (progress <= limit) return this
+    return if (Build.VERSION.SDK_INT >= 36) BackEvent(touchX, touchY, limit, swipeEdge, frameTimeMillis)
+        else BackEvent(touchX, touchY, limit, swipeEdge)
+}
+
+@RequiresApi(34)
+internal class XiaomiBackDispatcher(
+    private val system: OnBackInvokedDispatcher, private val activity: JournalActivity
+) : OnBackInvokedDispatcher by system {
+    private val callbacks = mutableMapOf<OnBackInvokedCallback, OnBackAnimationCallback>()
+
+    override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
+        val target = if (callback !is OnBackAnimationCallback) callback else callbacks.getOrPut(callback) {
+            object : OnBackAnimationCallback {
+                private var window: WindowMetrics? = null
+                private var startX = Float.NaN
+
+                override fun onBackStarted(backEvent: BackEvent) {
+                    window = if (activity.onFlipCover()) null else activity.windowManager.currentWindowMetrics
+                    startX = backEvent.touchX
+                    callback.onBackStarted(backEvent)
+                }
+
+                override fun onBackProgressed(backEvent: BackEvent) {
+                    callback.onBackProgressed(backEvent.limitToTouch(startX, window))
+                }
+
+                override fun onBackCancelled() = callback.onBackCancelled()
+                override fun onBackInvoked() = callback.onBackInvoked()
+            }
+        }
+        system.registerOnBackInvokedCallback(priority, target)
+    }
+
+    override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) {
+        system.unregisterOnBackInvokedCallback(callbacks.remove(callback) ?: callback)
+    }
+}
 
 // 两个页面同时在屏幕上时，以当前栈顶决定触摸归属。按下与抬起之间也可能切换页面。
 internal fun Modifier.pageInput(page: Page, model: JournalModel) = pointerInput(page, model) {

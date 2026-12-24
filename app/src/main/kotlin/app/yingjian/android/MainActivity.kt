@@ -2,16 +2,18 @@ package app.yingjian.android
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import androidx.activity.viewModels
-import androidx.core.content.IntentCompat
 import android.provider.Settings
 import android.view.accessibility.AccessibilityManager
+import android.window.OnBackInvokedDispatcher
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -42,6 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
+import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,11 +59,19 @@ import kotlinx.coroutines.delay
 
 abstract class JournalActivity : ComponentActivity() {
     private var refreshedWindow = false
+    private var xiaomiBack: OnBackInvokedDispatcher? = null
+
+    @RequiresApi(33)
+    override fun getOnBackInvokedDispatcher(): OnBackInvokedDispatcher {
+        val system = super.getOnBackInvokedDispatcher()
+        if (Build.VERSION.SDK_INT < 34 || !isXiaomiDevice()) return system
+        return xiaomiBack ?: XiaomiBackDispatcher(system, this).also { xiaomiBack = it }
+    }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // ColorOS 17 首次获焦后需要重新提交窗口参数，才能收到连续的返回进度。
-        if (hasFocus && !refreshedWindow && android.os.Build.MANUFACTURER.equals("OPPO", ignoreCase = true)) {
+        if (hasFocus && !refreshedWindow && Build.MANUFACTURER.equals("OPPO", ignoreCase = true)) {
             refreshedWindow = true
             window.attributes = window.attributes
         }
