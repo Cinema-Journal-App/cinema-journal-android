@@ -53,22 +53,23 @@ fun FootprintMap(d: VenueDesk, model: JournalModel, active: Boolean) {
     }
     val back = backProgress(active && (city != null || full), exit)
     val moving by remember { derivedStateOf { back.value != 0f } }
-    CompositionLocalProvider(LocalBarSlot provides if (moving) null else LocalBarSlot.current) {
-        Box(Modifier.fillMaxSize()) {
-            // 预览总览时保留城市底图、选中影院和列表位置。全屏返回只拉起下方列表。
-            if (city == null || !full && moving) {
+    if (moving && !full) LocalBarSlot.current?.FollowPage()
+    Box(Modifier.fillMaxSize()) {
+        // 预览总览时保留城市底图、选中影院和列表位置。全屏返回只拉起下方列表。
+        if (city == null || !full && moving) {
+            CompositionLocalProvider(LocalBarSlot provides if (city == null) LocalBarSlot.current else null) {
                 MapLayer(d, model, null, if (city == null) places.panel else 1, back, ::enter, exit)
             }
-            if (city != null) {
-                MapLayer(d, model, city, places.panel, back, ::enter, exit,
-                    Modifier.graphicsLayer {
-                        val p = if (full) 0f else back.value
-                        translationX = size.width * p
-                        scaleX = 1f - .08f * abs(p)
-                        scaleY = scaleX
-                        backEdge(p)
-                    }.background(colors.paper))
-            }
+        }
+        if (city != null) {
+            MapLayer(d, model, city, places.panel, back, ::enter, exit,
+                Modifier.graphicsLayer {
+                    val p = if (full) 0f else back.value
+                    translationX = size.width * p
+                    scaleX = 1f - .08f * abs(p)
+                    scaleY = scaleX
+                    backEdge(p)
+                }.background(colors.paper))
         }
     }
 }

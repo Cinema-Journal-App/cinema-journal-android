@@ -10,6 +10,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
 import dev.chrisbanes.haze.HazeState
@@ -30,42 +32,35 @@ fun Modifier.frostedSurface(
     val source = LocalContentBackdrop.current
     val palette = colors
     val darkGlass = kind == FrostKind.DarkStage || kind == FrostKind.DeepPageNumber
+    val paper = if (darkGlass) Color(0xff0d0c0b) else palette.paper
     val base = when {
         dragging -> palette.amber
-        darkGlass -> Color(0xff121110)
-        palette.dark -> Color(0xff221f1c)
+        darkGlass -> Color(0xff1a1816)
         else -> palette.surface
     }
     val blur = source != null && !forceTintOnly && HazeBlurDefaults.isBlurEnabledByDefault()
-    val opacity = when {
-        dragging -> .94f
-        // 顶栏始终使用同一层纸色，取样只保留轻微的明暗变化。
-        kind == FrostKind.Toolbar -> if (palette.dark) .96f else .94f
-        kind == FrostKind.DeepPageNumber -> .74f
-        !blur -> .97f
-        kind == FrostKind.Menu -> if (palette.dark) .65f else .72f
-        darkGlass -> .53f
-        palette.dark -> .40f
-        else -> .55f
-    }
     val glass = if (blur) {
-        val style = remember(kind, palette) {
+        val style = remember(paper) {
             HazeBlurStyle {
-                backgroundColor(palette.paper)
-                blurRadius(if (kind == FrostKind.Menu) 24.dp else 13.dp)
+                backgroundColor(paper)
+                blurRadius(13.dp)
                 noiseFactor(.025f)
             }
         }
         Modifier.hazeBlur(HazeInput.Sources(source), style)
     } else Modifier
-    val dark = darkGlass || palette.dark
-    val rim = Brush.verticalGradient(listOf(
-        Color.White.copy(if (dark) .32f else .85f),
-        Color.White.copy(if (dark) .09f else .25f),
-        if (dark) Color.White.copy(.16f) else Color.Black.copy(.10f)
-    ))
+    // 两套主题共用一层着色和高光。无法取样时以当前纸面代替背景。
+    val tint = base.copy(alpha = .50f)
+    val fill = if (blur) tint else tint.compositeOver(paper)
+    val highlight = lerp(base, Color.White, .35f)
+    val ink = if (darkGlass) Color.White else palette.ink
+    val rim = remember(highlight, ink) {
+        Brush.verticalGradient(listOf(highlight.copy(.85f), highlight.copy(.25f), ink.copy(.10f)))
+    }
+    val sheen = remember(highlight) {
+        Brush.verticalGradient(listOf(highlight.copy(.18f), highlight.copy(0f)))
+    }
     Modifier.clip(shape).then(glass)
-        .background(base.copy(opacity))
-        .background(Brush.verticalGradient(listOf(Color.White.copy(if (dark) .065f else .18f), Color.Transparent)))
+        .background(fill).background(sheen)
         .border(.8.dp, rim, shape)
 }

@@ -1,6 +1,5 @@
 package app.yingjian.android
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -12,30 +11,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
-
-internal const val posterReturnMillis = 450
 
 internal data class TicketMotion(
     val page: Page, val destination: Browsing?, val initialId: String?, val progress: State<Float>?
 )
 internal val LocalTicketMotion = compositionLocalOf<TicketMotion?> { null }
 
-// 转场时钟只注册在路由上。Pager 和列表可以随时增减卡片，不能延长导航动画。
-@Composable
-internal fun ticketMotion(page: Page, detail: Browsing?, tickets: Boolean, preview: Boolean): TicketMotion {
-    val destination = detail?.takeIf { preview && it.origin == page }
-    val opening = detail?.takeIf {
-        tickets && !preview && it.featured == null && (page == Page.Detail || page == it.origin)
-    }
-    val progress = if (opening == null) null else LocalNavAnimatedContentScope.current.transition.animateFloat(
-        transitionSpec = { tween(detailEntryMillis, easing = LinearEasing) }, label = "票根展开"
-    ) { state ->
-        if (page == Page.Detail) {
-            if (state == EnterExitState.PreEnter) 0f else 1f
-        } else if (state == EnterExitState.PostExit) 1f else 0f
-    }
-    return TicketMotion(page, destination, opening?.initialId, progress)
+internal fun ticketMotion(page: Page, motion: DetailMotion?, detail: Browsing?, tickets: Boolean): TicketMotion {
+    val preview = motion?.gesture != null
+    val opening = motion?.takeIf { tickets && !preview && it.opening && detail != null && detail.featured == null }
+    return TicketMotion(page, detail.takeIf { preview }, opening?.last?.initialId, opening?.entry)
 }
 
 @Composable

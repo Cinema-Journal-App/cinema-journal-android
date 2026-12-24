@@ -126,14 +126,12 @@ private fun TopControls(
     model: JournalModel, library: Library, sync: SyncStatus, appearance: Appearance, ticketLayout: Boolean,
     showTitle: Boolean, jumpTo: (Int) -> Unit
 ) {
+    val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
     val filled = library.items.isNotEmpty()
-    JournalBar {
+    JournalBar(wordmark = showTitle) {
         if (filled) {
             BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"))
-        }
-        if (showTitle && LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { (352.dp + 112.dp * fontScale).toPx() }) {
-            Box(Modifier.align(Alignment.Center)) { Wordmark(true) }
         }
         BarGroup(Modifier.align(Alignment.CenterEnd)) {
             if (filled) BarButton(BarSymbol.Search, "搜索与筛选", model::find, Modifier.testTag("search"), grouped = true)
@@ -174,6 +172,13 @@ private fun TopControls(
                         DropdownMenuItem(text = { Text("随机放映") }, modifier = Modifier.testTag("playRandom"),
                             leadingIcon = { ShuffleGlyph(Modifier.size(20.dp), colors.ink) },
                             onClick = { expanded = false; model.play(random = true) })
+                        DropdownMenuItem(text = { Text("外屏票夹") }, modifier = Modifier.testTag("coverFlow"),
+                            leadingIcon = { TicketMark(Modifier.size(20.dp), colors.ink) },
+                            onClick = {
+                                expanded = false
+                                context.startActivity(android.content.Intent(context, CoverFlowActivity::class.java)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                            })
                         DropdownMenuItem(text = { Text("观影统计") }, leadingIcon = { BarSymbol.Stats.Draw(Modifier.size(20.dp)) },
                             onClick = { expanded = false; model.stats() })
                         HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
@@ -254,17 +259,18 @@ private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
 }
 
 @Composable
-private fun YearHeading(section: YearBlock, wide: Boolean, model: JournalModel, feed: HomeFeed, jump: (Int) -> Unit) {
+private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, model: JournalModel, feed: HomeFeed, jump: (Int) -> Unit) {
     val months = remember(feed, section.year) { feed.marks.filter { it.year == section.year } }
     var open by remember { mutableStateOf(false) }
-    Column(Modifier.padding(horizontal = if (wide) 24.dp else 20.dp).padding(top = 31.dp, bottom = 16.dp)) {
+    Column(Modifier.padding(horizontal = if (narrow) 10.dp else if (wide) 24.dp else 20.dp)
+        .padding(top = if (narrow) 10.dp else 31.dp, bottom = if (narrow) 8.dp else 16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Box {
                 Row(Modifier.testTag("months-${section.year}")
                     .clickable(enabled = months.isNotEmpty(), onClickLabel = "跳转月份") { open = true }
                     .semantics { heading(); contentDescription = "${section.year}年，跳转月份" },
                     verticalAlignment = Alignment.CenterVertically) {
-                    val yearSize = with(LocalDensity.current) { 52.dp.toSp().value.coerceAtMost(47f).sp }
+                    val yearSize = with(LocalDensity.current) { if (narrow) 30.dp.toSp() else 52.dp.toSp().value.coerceAtMost(47f).sp }
                     Text(section.year.toString(), fontFamily = serif, fontSize = yearSize, color = colors.ink, maxLines = 1)
                     if (months.isNotEmpty()) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp), colors.muted)
                 }
@@ -279,7 +285,7 @@ private fun YearHeading(section: YearBlock, wide: Boolean, model: JournalModel, 
             Box(Modifier.testTag("play-${section.year}").clip(CircleShape)
                 .clickable(onClick = { model.play(year = section.year) })
                 .clearAndSetSemantics { contentDescription = "放映 ${section.year} 年" }
-                .padding(start = 4.dp, end = 8.dp, top = 15.dp, bottom = 5.dp)) {
+                .padding(start = 4.dp, end = 8.dp, top = if (narrow) 6.dp else 15.dp, bottom = 5.dp)) {
                 Row(Modifier.border(1.dp, colors.accent.copy(alpha = .45f), CircleShape)
                     .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -301,7 +307,8 @@ private fun YearHeading(section: YearBlock, wide: Boolean, model: JournalModel, 
 @Composable
 fun Home(
     model: JournalModel, shelf: Shelf, sync: SyncStatus, appearance: Appearance, tickets: Boolean,
-    returnTo: String?, reducedMotion: Boolean, confirmDelete: (Film) -> Unit
+    returnTo: String?, featured: String?, reducedMotion: Boolean, confirmDelete: (Film) -> Unit,
+    aboveFeed: @Composable BoxScope.() -> Unit
 ) {
     val library = shelf.library
     val list = rememberLazyListState()
@@ -312,23 +319,32 @@ fun Home(
     // 首页与窗口顶栏在同一次组合中更新，返回时按钮直接使用当前片库和同步配置。
     val sides = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
-    val maxWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } -
+    val window = LocalWindowInfo.current.containerSize
+    val maxWidth = with(LocalDensity.current) { window.width.toDp() } -
         sides.calculateLeftPadding(direction) - sides.calculateRightPadding(direction)
     Box(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         val inlineTotals = maxWidth >= 600.dp * LocalDensity.current.fontScale
-        val gap = if (tickets || wide) 18.dp else 14.dp
-        val min = (if (tickets) 380.dp else if (wide) 150.dp else 104.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val count = if (tickets && !wide) 1 else ((maxWidth - 32.dp + gap)/(min + gap)).toInt().coerceAtLeast(1)
-        val tileWidth = (maxWidth - 32.dp + gap) / count - gap
+        val narrow = maxWidth < 320.dp
+        val margin = if (narrow) 10.dp else 16.dp
+        val gap = if (narrow) 10.dp else if (tickets || wide) 18.dp else 14.dp
+        val min = (if (tickets) 380.dp else if (wide) 150.dp else if (narrow) 84.dp else 104.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val count = if (tickets && !wide) 1 else ((maxWidth - margin * 2 + gap)/(min + gap)).toInt().coerceAtLeast(1)
+        val tileWidth = (maxWidth - margin * 2 + gap) / count - gap
         val feed = remember(shelf, count) { HomeFeed(library, count) }
         // 预览期间列表保持原位，提交返回后才滚动到当前场次。
         val motion = LocalTicketMotion.current
         val destination = motion?.destination
+        val registry = LocalDetailExit.current
         LaunchedEffect(feed, returnTo) {
             val saved = returnTo ?: anchor
             val row = feed.index[saved]
-            if (row != null && list.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+            // 同一场次既可能出现在轮播，也可能在几屏外的列表里。保留仍在屏幕上的入口。
+            val visible = list.layoutInfo.visibleItemsInfo
+            val keepHero = returnTo != null && returnTo == featured && visible.any { it.key == "hero" } &&
+                (motion == null || registry?.sources?.get(sourcePosterWindowKey(Page.Home, returnTo, true))
+                    ?.rect?.overlaps(Rect(Offset.Zero, window.toSize())) == true)
+            if (!keepHero && row != null && visible.none { it.index == row }) {
                 list.scrollToItem(row)
             }
             returnTo?.let(model::returned)
@@ -350,17 +366,20 @@ fun Home(
                     Box(Modifier.fillMaxSize().pullToRefresh(sync.running, refresh, sync.configured,
                         onRefresh = model::syncNow)) {
                         key(tickets) {
-                            LazyColumn(Modifier.fillMaxSize().testTag("feed"), state = list, contentPadding = PaddingValues(top = header, bottom = 112.dp + bottomInset)) {
-                                item("masthead") { Masthead(library, inlineTotals, model) }
-                                item("hero") { Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model) } }
+                            LazyColumn(Modifier.fillMaxSize().testTag("feed"), state = list, contentPadding = PaddingValues(top = header, bottom = (if (narrow) 26.dp else 112.dp) + bottomInset)) {
+                                item("masthead") {
+                                    if (narrow) Counts(library, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), model)
+                                    else Masthead(library, inlineTotals, model)
+                                }
+                                item("hero") { Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model, narrow) } }
                                 items(feed.rows, key = { it.key }, contentType = { it.films.isEmpty() }) { row ->
                                     if (row.films.isEmpty()) {
-                                        YearHeading(row.year, wide, model, feed) { index ->
+                                        YearHeading(row.year, wide, narrow, model, feed) { index ->
                                             scope.launch { list.scrollToItem(index) }
                                         }
                                     } else {
                                         val first = row.films.first().id == library.items[row.year.start].id
-                                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = if (first) 0.dp else if (tickets) 18.dp else 22.dp),
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = if (first) 0.dp else if (narrow) 12.dp else if (tickets) 18.dp else 22.dp),
                                             horizontalArrangement = Arrangement.spacedBy(gap)) {
                                             row.films.forEach { film ->
                                                 val tile = Modifier.weight(1f).testTag("film-${film.id}")
@@ -382,16 +401,22 @@ fun Home(
                         }
                     }
                 }
+                aboveFeed()
             }
             val paper = colors.paper
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
-                0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)))
-                .padding(top = topInset, bottom = 8.dp)) {
-                TopControls(model, library, sync, appearance, tickets, showTitle) { year ->
+            val wordmarkFits = maxWidth >= 352.dp + 112.dp * LocalDensity.current.fontScale
+            // 宽屏中央的字标直接落在纸面上。两侧按钮仍从下方列表取样。
+            val shade = if (wordmarkFits) Brush.verticalGradient(
+                0f to paper, .82f to paper.copy(.97f), 1f to paper.copy(0f)
+            ) else Brush.verticalGradient(
+                0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)
+            )
+            Box(Modifier.fillMaxWidth().background(shade).padding(top = topInset, bottom = 8.dp)) {
+                TopControls(model, library, sync, appearance, tickets, showTitle && wordmarkFits) { year ->
                     scope.launch { list.scrollToItem(feed.headers[year] ?: 0) }
                 }
             }
-            if (library.items.isNotEmpty()) {
+            if (library.items.isNotEmpty() && !narrow) {
                 Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
                 var choices by remember { mutableStateOf(false) }
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomInset + 16.dp)) {

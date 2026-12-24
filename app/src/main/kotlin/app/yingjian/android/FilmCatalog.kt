@@ -117,7 +117,13 @@ private fun File.cache(bytes: ByteArray) {
 
 private data class CacheHit(val json: String, val stale: Boolean)
 
-class FilmCatalog(cache: File, private val scope: CoroutineScope) {
+class FilmCatalog private constructor(cache: File) {
+    companion object {
+        private var instance: FilmCatalog? = null
+        fun shared(cache: File): FilmCatalog = instance ?: FilmCatalog(cache).also { instance = it }
+    }
+
+    private val scope = MainScope()
     private val infoDir = File(cache, "FilmInfo")
     private val artDir = File(cache, "Posters")
     private val requests = mutableMapOf<Pair<String, String>, Deferred<String>>()

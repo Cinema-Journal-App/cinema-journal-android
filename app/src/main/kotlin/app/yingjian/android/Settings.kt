@@ -1,5 +1,7 @@
 package app.yingjian.android
 
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
@@ -214,6 +216,20 @@ fun SettingsPanel(ui: JournalState, model: JournalModel) {
         Group("外观") {
             Selection(Appearance.entries.map { it.caption }, ui.appearance.ordinal, "theme") { model.changeTheme(Appearance.entries[it]) }
         }
+        Group("外屏票夹") {
+            val context = LocalContext.current
+            val launcher = remember { ComponentName(context, "app.yingjian.android.CoverLauncher") }
+            val manager = context.packageManager
+            var enabled by remember {
+                mutableStateOf(manager.getComponentEnabledSetting(launcher) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED)
+            }
+            Toggle("显示独立桌面图标", "coverLauncher", enabled) { show ->
+                manager.setComponentEnabledSetting(launcher, if (show) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                    else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP)
+                enabled = show
+            }
+        }
+        Note("开启后，可从桌面直接打开「影见票夹」。支持自选应用的外屏可尝试添加这个图标。")
         Group("关于") {
             Item("观影记录", "recordCount", "$count 场")
             Line()

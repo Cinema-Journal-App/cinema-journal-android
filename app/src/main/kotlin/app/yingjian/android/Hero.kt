@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 
 @Composable
-fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel) {
+fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel, narrow: Boolean) {
     val library = shelf.library
     // Pager 的总页数和布局阶段的 key 必须读取同一份片单。
     val slides by rememberUpdatedState(library.featured)
@@ -40,7 +40,7 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel)
     val holding by press.collectIsPressedAsState()
     val dragging by pager.interactionSource.collectIsDraggedAsState()
     val shape = RoundedCornerShape(if (wide) 24.dp else 22.dp)
-    val h = (if (wide) 320.dp else 214.dp) + 110.dp * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)
+    val h = (if (wide) 320.dp else if (narrow) 150.dp else 214.dp) + 110.dp * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)
     LaunchedEffect(shelf.seed) {
         if (shelf.seed != 0L) pager.scrollToPage(0)
     }
@@ -62,7 +62,7 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel)
             if (next == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(h).shadow(18.dp, shape).clip(shape)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = if (narrow) 10.dp else 16.dp).height(h).shadow(18.dp, shape).clip(shape)) {
         val compact = !wide && maxWidth < 332.dp * LocalDensity.current.fontScale
         HorizontalPager(state = pager, key = { slides[it].id }, modifier = Modifier.fillMaxSize()) { page ->
             val slide = slides[page]
@@ -75,29 +75,33 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel)
                 Box(Modifier.matchParentSize().background(Brush.linearGradient(
                     listOf(Color(0xCC000000), Color(0x87000000), Color(0x66000000))))
                     .background(Brush.verticalGradient(0.42f to Color.Transparent, 1f to Color(0x77000000))))
-                Row(Modifier.fillMaxSize().padding(if (wide) PaddingValues(28.dp) else PaddingValues(16.dp, 16.dp, 16.dp, 42.dp)),
+                Row(Modifier.fillMaxSize().padding(when {
+                    wide -> PaddingValues(28.dp)
+                    narrow -> PaddingValues(10.dp, 10.dp, 10.dp, 40.dp)
+                    else -> PaddingValues(16.dp, 16.dp, 16.dp, 42.dp)
+                }),
                     verticalAlignment = if (wide) Alignment.Bottom else Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (wide) 28.dp else 14.dp)) {
-                    Poster(film, Modifier.width(if (wide) 176.dp else 100.dp).aspectRatio(2f/3).posterFlight(film.id, featured = true),
+                    horizontalArrangement = Arrangement.spacedBy(if (wide) 28.dp else if (narrow) 9.dp else 14.dp)) {
+                    Poster(film, Modifier.width(if (wide) 176.dp else if (narrow) minOf(65.dp, this@BoxWithConstraints.maxWidth * .3f) else 100.dp).aspectRatio(2f/3).posterFlight(film.id, featured = true),
                         shadow = 14.dp, size = if (wide) 500 else 342)
                     Column(Modifier.weight(1f).padding(bottom = if (wide) 19.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TicketMark(Modifier.size(15.dp), colors.amber)
+                            if (!narrow) TicketMark(Modifier.size(15.dp), colors.amber)
                             Text(slide.caption, Modifier.weight(1f), fontSize = if (wide) 13.sp else 11.sp,
                                 color = colors.amber, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (!wide && !compact) Text("第 ${film.ordinal} 部", fontSize = 10.sp, fontFamily = mono, color = Color.White.copy(alpha = .64f))
                         }
-                        Text(film.record.title, fontSize = if (wide) 30.sp else 20.sp,
-                            lineHeight = if (wide) 35.sp else 24.sp, letterSpacing = 0.sp, color = Color.White, fontWeight = FontWeight.Bold,
+                        Text(film.record.title, fontSize = if (wide) 30.sp else if (narrow) 16.sp else 20.sp,
+                            lineHeight = if (wide) 35.sp else if (narrow) 19.sp else 24.sp, letterSpacing = 0.sp, color = Color.White, fontWeight = FontWeight.Bold,
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(film.fullDate, film.record.cinema).filter { it.isNotBlank() }.joinToString(" · "),
+                        Text(if (narrow) film.record.date else listOf(film.fullDate, film.record.cinema).filter { it.isNotBlank() }.joinToString(" · "),
                             fontSize = if (wide) 14.sp else 11.5.sp, lineHeight = 16.sp, color = Color.White.copy(alpha = .84f), letterSpacing = 0.sp,
                             maxLines = if (wide || compact) 2 else 1, overflow = TextOverflow.Ellipsis)
-                        if (slide.label == "观影随笔" && film.record.note != null) {
+                        if (!narrow && slide.label == "观影随笔" && film.record.note != null) {
                             Text("“${film.record.note}”", fontSize = if (wide) 13.sp else 11.sp, lineHeight = 15.sp,
                                 maxLines = if (wide) 2 else 1, overflow = TextOverflow.Ellipsis, color = Color.White.copy(alpha = .8f))
                         }
-                        CompactTags(film, true)
+                        if (!narrow) CompactTags(film, true)
                     }
                 }
                 if (wide) {

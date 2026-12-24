@@ -75,7 +75,8 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
     val scope = rememberCoroutineScope()
     val annual = target.year != null
     var year by rememberSaveable { mutableStateOf(target.year) }
-    var dark by rememberSaveable { mutableStateOf(true) }
+    var chosenDark by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val dark = chosenDark ?: colors.dark
     var layout by rememberSaveable { mutableStateOf(if (annual) CardLayout.Annual else CardLayout.Portrait) }
     var menu by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -136,7 +137,7 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
         FlowRow(Modifier.widthIn(max = 650.dp).fillMaxWidth().padding(horizontal = 16.dp).padding(top = 6.dp, bottom = 11.dp),
             horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Switch(listOf("深色", "纸质"), if (dark) 0 else 1, "style") { dark = it == 0 }
+            Switch(listOf("深色", "纸质"), if (dark) 0 else 1, "style") { chosenDark = it == 0 }
             if (!annual) Switch(listOf("竖版", "横版"), layout.ordinal, "layout") { layout = CardLayout.entries[it] }
             else Box {
                 Row(Modifier.testTag("pickYear").background(colors.surface, RoundedCornerShape(24.dp))

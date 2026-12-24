@@ -1,6 +1,5 @@
 package app.yingjian.android
 
-
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -15,8 +14,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
@@ -39,18 +37,15 @@ data class SourcePoster(
 
 class DetailExitRegistry {
     val sources = mutableStateMapOf<String, SourcePoster>()
-    var clickSourceKey by mutableStateOf<String?>(null)
     var hiddenSourceKey by mutableStateOf<String?>(null)
-    /** 左侧边缘返回为 +1（向右跟手），右侧边缘返回为 -1。 */
-    var edgeSign by mutableFloatStateOf(1f)
-    /** 当前详情退出是否为手势（侧滑或下拉）预测返回会话，含松手收尾。 */
-    var gestureExit by mutableStateOf(false)
-
 }
 
 val LocalDetailExit = staticCompositionLocalOf<DetailExitRegistry?> { null }
 
 private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
+
+// 深侧滑可以在松手前预览落点，下拉及短侧滑从松手位置开始收束。
+internal fun gestureTurn(edge: Float, release: Float) = if (edge == 0f) release else minOf(release, .5f)
 
 data class DetailFrame(
     val scale: Float,
@@ -64,7 +59,9 @@ data class DetailFrame(
     val clipBottom: Float,
     val cornerPx: Float,
     val elevation: Float,
-    val alpha: Float = 1f
+    val alpha: Float = 1f,
+    val landing: Float = 0f,
+    val ticketBounds: Rect? = null
 ) {
     companion object {
         val Identity = DetailFrame(1f, 0f, 0f, .5f, .5f, 0f, 0f, Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY, 0f, 0f)
@@ -74,7 +71,8 @@ data class DetailFrame(
 /**
  * 详情侧滑与顶部下拉共用的整页画面变换。
  * 有可见落点时按海报中心和宽度做整页等比对齐，裁切从整页收至海报边缘；
- * 无可见落点时整页跟手退出。所有文字与图片都随同一容器等比缩放。
+ * 票根按松手时的画面和目标四边插值，避免等比缩小后再突然改变裁切。
+ * 无可见落点时整页跟手退出。
  */
 fun detailPageFrame(
     progress: Float,
@@ -98,8 +96,7 @@ fun detailPageFrame(
     val hasTarget = posterVisible && targetRect != null && targetRect.width >= minTargetPx && targetRect.height >= minTargetPx
     val shadow = shadowPx * (4f * p * (1f - p))
     val pulling = edgeSign == 0f
-    // 系统侧滑要给深拖预览留出落位区间；短滑则从松手位置直接收束。
-    val turn = if (pulling) releaseProgress else minOf(releaseProgress, .5f)
+    val turn = gestureTurn(edgeSign, releaseProgress)
     val drag = minOf(p, turn)
     val follow = if (pulling) followOffset else Offset(edgeSign * w * .64f * drag * (1f - drag), 0f)
     val dragScale = 1f - .24f * drag
@@ -115,6 +112,11 @@ fun detailPageFrame(
         val ty = cWin.y - (pageOriginInWindow.y + dCenterLocal.y)
         val intro = (p * 5f).coerceIn(0f, 1f)
         val localCorner = lerpF(cornerStartPx * intro, target.cornerPx / s, a)
+        val ticket = if (target.endCornerPx == 0f && a > 0f) {
+            val half = Offset(posterLocal.width, posterLocal.height) * (dragScale / 2f)
+            val start = dCenterLocal + follow
+            androidx.compose.ui.geometry.lerp(Rect(start - half, start + half), targetRect.translate(-pageOriginInWindow), a)
+        } else null
         return DetailFrame(
             scale = s, translationX = tx, translationY = ty,
             pivotX = (dCenterLocal.x / w).coerceIn(0f, 1f), pivotY = (dCenterLocal.y / h).coerceIn(0f, 1f),
@@ -122,7 +124,7 @@ fun detailPageFrame(
             clipTop = lerpF(0f, posterLocal.top, a),
             clipRight = lerpF(w, posterLocal.right, a),
             clipBottom = lerpF(h, posterLocal.bottom, a),
-            cornerPx = localCorner, elevation = shadow
+            cornerPx = localCorner, elevation = shadow, landing = a, ticketBounds = ticket
         )
     }
     // 找不到可见落点：整页跟手退出，不飞向其他场次或强制滚回顶部。
@@ -211,9 +213,10 @@ fun Modifier.sourcePosterSlot(key: String, cornerPx: Float, endCornerPx: Float):
     }
     this
         .onGloballyPositioned { coords ->
-            if (coords.isAttached) registry.sources[key] = SourcePoster(Rect(coords.positionInWindow(), coords.size.toSize()), cornerPx, token, endCornerPx)
+            // 复用列表行后，单取原点可能漏掉行间距。取完整边界，屏幕边缘的半张封面也保留原尺寸。
+            if (coords.isAttached) registry.sources[key] = SourcePoster(coords.boundsInWindow(clipBounds = false), cornerPx, token, endCornerPx)
         }
-        .graphicsLayer { alpha = if (registry.hiddenSourceKey == key || registry.clickSourceKey == key) 0f else 1f }
+        .graphicsLayer { alpha = if (registry.hiddenSourceKey == key) 0f else 1f }
 }
 
 fun sourceTargetUsable(r: Rect, pageSize: IntSize, topSafePx: Float, bottomSafePx: Float): Boolean {

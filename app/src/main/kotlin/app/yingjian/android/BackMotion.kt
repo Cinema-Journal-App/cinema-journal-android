@@ -12,21 +12,34 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
@@ -57,39 +70,49 @@ internal fun Modifier.pageInput(page: Page, model: JournalModel) = pointerInput(
 }
 
 internal fun pageTransition(
-    detail: Boolean, reduced: Boolean, returning: Boolean = false, edge: Int? = null
+    reduced: Boolean, returning: Boolean = false, edge: Int? = null, fixedDetail: Boolean = false
 ): ContentTransform {
     if (reduced) return EnterTransition.None togetherWith ExitTransition.None
     val direction = if (edge == NavigationEvent.EDGE_RIGHT) -1 else 1
-    val duration = when {
-        detail && returning -> posterReturnMillis
-        detail -> 420
-        else -> 300
-    }
+    val duration = 300
     val easing = if (edge == null) FastOutSlowInEasing else LinearEasing
-    // 详情下的列表保持原位，海报的目标坐标不随页面移动。
-    val underlay = if (detail) 0 else -direction
+    // 编辑、分享等页面只滑走上层，下面的影片保留在原位。
     return if (returning) {
-        slideInHorizontally(tween(duration, easing = easing)) { underlay * it / 5 } togetherWith
-            slideOutHorizontally(tween(duration, easing = easing)) { direction * it }
+        val underlay = if (fixedDetail) EnterTransition.None
+            else slideInHorizontally(tween(duration, easing = easing)) { -direction * it / 5 }
+        underlay togetherWith slideOutHorizontally(tween(duration, easing = easing)) { direction * it }
     } else {
-        slideInHorizontally(tween(duration, easing = easing)) { it } togetherWith
-            slideOutHorizontally(tween(duration, easing = easing)) { underlay * it / 5 }
+        val underlay = if (fixedDetail) ExitTransition.None
+            else slideOutHorizontally(tween(duration, easing = easing)) { -direction * it / 5 }
+        slideInHorizontally(tween(duration, easing = easing)) { it } togetherWith underlay
     }
 }
 
-// 点击时导航只维护场景的存活时间，详情从同一个 Transition 读取进退进度。
-internal fun detailClickEnterTransition(): ContentTransform =
-    slideInHorizontally(tween(detailEntryMillis, easing = LinearEasing)) { 0 } togetherWith ExitTransition.None
-
-internal fun detailClickPopTransition(): ContentTransform =
-    EnterTransition.None togetherWith slideOutHorizontally(tween(detailExitMillis, easing = LinearEasing)) { 0 }
-
-// 详情手势返回：路由包装层不水平滑出也不淡入淡出，只提供时长让 NavDisplay 连续 seek 与收尾；
-// 位移、缩放、圆角和裁切统一由详情根容器的 detailWholePageLayer 承担。
-internal fun detailBackTransition(): ContentTransform {
-    val slide = slideOutHorizontally(tween(detailGestureMillis, easing = LinearEasing)) { 0 }
-    return ContentTransform(targetContentEnter = EnterTransition.None, initialContentExit = slide)
+// 阴影贴着整页的实际边缘，进场、侧滑、取消和松手收尾共用同一位置。
+@Composable
+internal fun Modifier.pageShadow(): Modifier {
+    val pageX = remember { mutableFloatStateOf(0f) }
+    val dark = colors.dark
+    return onGloballyPositioned { pageX.floatValue = it.positionInRoot().x }.drawWithCache {
+        val shade = Brush.horizontalGradient(
+            0f to Color.Black.copy(if (dark) .48f else .23f),
+            .32f to Color.Black.copy(if (dark) .21f else .105f),
+            1f to Color.Black.copy(if (dark) .11f else .05f),
+            endX = 26.dp.toPx()
+        )
+        onDrawBehind {
+            val x = pageX.floatValue
+            val exposed = abs(x)
+            if (exposed > 0f && exposed < size.width) {
+                val progress = exposed / size.width
+                withTransform({
+                    if (x > 0f) scale(-1f, 1f, Offset.Zero) else translate(left = size.width)
+                }) {
+                    drawRect(shade, size = Size(exposed, size.height), alpha = 1f - progress * progress)
+                }
+            }
+        }
+    }
 }
 
 // 手指离开后，过渡还会完成或回弹。在整个过渡期间保持返回方向，避免改用进场动画。
@@ -198,15 +221,27 @@ internal fun JournalMenu(
 ) {
     val predictive = Build.VERSION.SDK_INT >= 34
     val shape = RoundedCornerShape(23.dp)
+    val close by rememberUpdatedState(dismiss)
+    // 让投影在弹窗边界内收完，玻璃和滚动内容只裁到内层圆角。
+    val inset = 12.dp
+    val panel = Modifier.pointerInput(inset) {
+        val edge = inset.toPx()
+        awaitEachGesture {
+            val p = awaitFirstDown().position
+            val outside = p.x < edge || p.y < edge || p.x >= size.width - edge || p.y >= size.height - edge
+            if (outside && waitForUpOrCancellation() != null) close()
+        }
+    }.padding(inset).then(modifier).widthIn(min = 178.dp)
+        .dropShadow(shape, Shadow(6.dp, Color.Black.copy(.18f), offset = DpOffset(0.dp, 2.dp)))
+        .dropShadow(shape, Shadow(2.dp, Color.Black.copy(.08f), offset = DpOffset(0.dp, 1.dp)))
+        .frostedSurface(FrostKind.Menu, shape).padding(horizontal = 6.dp)
     DropdownMenu(expanded, dismiss,
-        modifier.widthIn(min = 178.dp).frostedSurface(FrostKind.Menu, shape).padding(horizontal = 6.dp),
-        shape = shape, containerColor = Color.Transparent, tonalElevation = 0.dp,
-        shadowElevation = 10.dp, offset = DpOffset(0.dp, 6.dp), properties = PopupProperties(
+        modifier = panel, shape = RectangleShape, containerColor = Color.Transparent, tonalElevation = 0.dp,
+        shadowElevation = 0.dp, offset = DpOffset(0.dp, 6.dp - inset), properties = PopupProperties(
         focusable = true, dismissOnClickOutside = !predictive
     )) {
         if (Build.VERSION.SDK_INT >= 34) {
             val view = LocalView.current
-            val close by rememberUpdatedState(dismiss)
             val reduced = LocalReducedMotion.current
             DisposableEffect(view, reduced) {
                 val remove = view.popupBack(reduced) { close() }

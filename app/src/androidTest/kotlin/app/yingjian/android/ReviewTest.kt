@@ -89,7 +89,8 @@ class ReviewTest {
         click("stats")
         node("statsBody-0").performTouchInput { swipeLeft() }
         node("stats-2026").assertIsSelected()
-        node("metric-0").assertTextContains("16")
+        compose.onNode(hasTestTag("metric-0") and hasAnyAncestor(hasTestTag("statsBody-2026")))
+            .assertTextContains("16")
         text("¥659.50")
         text("↑8 (+100%)")
         text("↑¥250 (+61%)")
@@ -137,9 +138,11 @@ class ReviewTest {
     }
 
     @Test fun sixPngsReusePreviewForSaveAndShare() {
+        app.getSharedPreferences("journal", 0).edit().putString("appearance", Appearance.Dark.name).commit()
         launch()
         click("film-p02")
         click("share")
+        node("style-0").assertIsSelected()
         val first = rendered(2238, 1)
         click("style-1")
         assertFalse(first.readBytes().contentEquals(rendered(2238, 2).readBytes()))
@@ -152,9 +155,42 @@ class ReviewTest {
         back()
         click("stats")
         click("annual")
+        node("style-0").assertIsSelected()
         rendered(3310, 5)
         click("style-1")
         rendered(3310, 6)
+    }
+
+    @Test fun lightAppearanceStartsEachShareOnPaper() {
+        app.getSharedPreferences("journal", 0).edit().putString("appearance", Appearance.Light.name).commit()
+        launch()
+        click("film-p02")
+        click("share")
+        node("style-1").assertIsSelected()
+        fun darkBackground(file: File): Boolean {
+            val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = 8 })
+            return android.graphics.Color.red(image.getPixel(0, 0)) < 128
+        }
+        assertFalse(darkBackground(rendered(2238, 1)))
+        click("style-0")
+        assertTrue(darkBackground(rendered(2238, 2)))
+        click("shareDone")
+        node("pageNumber")
+        click("share")
+        node("style-1").assertIsSelected()
+        rendered(2238, 3)
+        click("shareDone")
+        node("pageNumber")
+        back()
+        click("stats")
+        click("annual")
+        node("style-1").assertIsSelected()
+        assertFalse(darkBackground(rendered(3310, 4)))
+        click("style-0")
+        click("pickYear")
+        click("share-2024")
+        node("style-0").assertIsSelected()
+        node("rendered")
     }
 
     @Test fun growingTicketAndEightDistinctCovers() {
@@ -229,6 +265,34 @@ class ReviewTest {
         click("flip")
         node("ticketBack")
         text("轻点翻回")
+    }
+
+    @Test fun screeningBlankTapAndConsecutiveFlings() {
+        launch()
+        click("play-2026")
+        click("pause")
+        val reel = model.state.value.screening!!
+        fun tapSpace() = node("screening").performTouchInput { click(percentOffset(.5f, .045f)) }
+        tapSpace()
+        compose.waitForIdle()
+        assertFalse(has("pause"))
+        assertFalse(has("closePlay"))
+        node("stage").performTouchInput {
+            repeat(2) { swipe(percentOffset(.72f, .5f), percentOffset(.4f, .5f), 90) }
+        }
+        compose.waitForIdle()
+        val forward = reel.index
+        assertTrue(forward >= 2)
+        assertFalse(reel.visible)
+        node("stage").performTouchInput { swipe(percentOffset(.32f, .5f), percentOffset(.68f, .5f), 120) }
+        compose.waitForIdle()
+        assertTrue(reel.index < forward)
+        assertEquals(reel.index.toFloat(), reel.position, .001f)
+        tapSpace()
+        node("pause").assertIsDisplayed()
+        node("stage").performTouchInput { click(center) }
+        node("ticketBack").assertExists()
+        assertTrue(reel.visible)
     }
 
     @Test fun yearFlipScrubAndKeys() {

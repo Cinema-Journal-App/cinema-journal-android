@@ -24,18 +24,24 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.*
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,9 +54,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.delay
 
-class MainActivity : ComponentActivity() {
-    private val model by viewModels<JournalModel>()
-
+abstract class JournalActivity : ComponentActivity() {
     private var refreshedWindow = false
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -62,12 +66,56 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        acceptTicket(intent)
+    protected var reduced by mutableStateOf(false)
+        private set
+    protected var reading by mutableStateOf(false)
+        private set
+    private val accessibility by lazy { getSystemService(AccessibilityManager::class.java)!! }
+    private val listener = AccessibilityManager.TouchExplorationStateChangeListener { reading = it }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        reading = accessibility.isTouchExplorationEnabled
+        accessibility.addTouchExplorationStateChangeListener(listener)
     }
 
-    private fun acceptTicket(input: Intent) {
+    override fun onResume() {
+        super.onResume()
+        reduced = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
+
+    override fun onDestroy() {
+        accessibility.removeTouchExplorationStateChangeListener(listener)
+        super.onDestroy()
+    }
+}
+
+class MainActivity : JournalActivity() {
+    private val model by viewModels<JournalModel>()
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!routeCover(intent)) acceptIntent(intent)
+    }
+
+    // 外屏桌面未启用第二入口时，普通桌面图标也直达票夹。
+    private fun routeCover(input: Intent): Boolean {
+        if (input.action != Intent.ACTION_MAIN || !onFlipCover()) return false
+        openCover()
+        return true
+    }
+
+    private fun openCover() {
+        startActivity(Intent(this, CoverFlowActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun acceptIntent(input: Intent) {
+        if (input.action == COVER_HOME) {
+            model.homeFromCover()
+            return
+        }
+        input.getStringExtra(COVER_FILM)?.let { model.openFromCover(it); return }
         if (input.action != Intent.ACTION_SEND || input.type?.startsWith("image/") != true) return
         val uri = IntentCompat.getParcelableExtra(input, Intent.EXTRA_STREAM, Uri::class.java)
             ?: input.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
@@ -76,8 +124,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-        if (savedInstanceState == null) acceptTicket(intent)
+        // 切屏重建沿用当前页面，只有新启动才处理桌面入口。
+        if (savedInstanceState == null) {
+            if (routeCover(intent)) {
+                finish()
+                return
+            }
+            acceptIntent(intent)
+        }
         setContent {
             val ui by model.state.collectAsStateWithLifecycle()
             ReportDrawnWhen { ui.shelf != null || ui.error != null }
@@ -86,19 +140,10 @@ class MainActivity : ComponentActivity() {
                 Appearance.Light -> false
                 Appearance.Dark -> true
             }
-            var reduced by remember { mutableStateOf(false) }
-            val accessibility = remember { getSystemService(AccessibilityManager::class.java)!! }
-            var reading by remember { mutableStateOf(accessibility.isTouchExplorationEnabled) }
-            DisposableEffect(accessibility) {
-                val listener = AccessibilityManager.TouchExplorationStateChangeListener { reading = it }
-                accessibility.addTouchExplorationStateChangeListener(listener)
-                onDispose { accessibility.removeTouchExplorationStateChangeListener(listener) }
-            }
             LifecycleResumeEffect(Unit) {
                 model.onActive()
                 // 回到应用才唤起放映控制栏。取消返回也会恢复单个页面的生命周期。
                 ui.screening?.reveal()
-                reduced = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
                 onPauseOrDispose { }
             }
             LaunchedEffect(model) {
@@ -110,14 +155,36 @@ class MainActivity : ComponentActivity() {
                 }
             }
             val projecting = ui.screening != null
-            JournalSystemBars(window, dark || projecting, projecting)
+            val outside = onFlipCover()
+            JournalSystemBars(window, dark || projecting, projecting || outside)
             JournalTheme(dark) {
                 Box(Modifier.fillMaxSize().background(if (projecting) androidx.compose.ui.graphics.Color.Black else colors.paper)) {
                     CompositionLocalProvider(LocalFilms provides model.catalog, LocalReducedMotion provides (reduced || reading)) {
-                        if (ui.shelf == null) Launch(ui, model) else Journal(ui, model, reduced || reading, reading)
+                        if (ui.shelf == null) Launch(ui, model) else {
+                            Journal(ui, model, reduced || reading, reading)
+                            if (outside) CoverJournalTools(ui, model, ::openCover)
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CoverJournalTools(ui: JournalState, model: JournalModel, openCover: () -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val area = coverStubBounds() ?: return@BoxWithConstraints
+        when (ui.screens.last()) {
+            Page.Home -> Column(Modifier.absoluteOffset(area.left, area.top).size(area.width, area.height).padding(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+                Text("影见", fontWeight = FontWeight.Black, fontSize = 24.sp, color = colors.ink)
+                FilledTonalButton(openCover, Modifier.testTag("returnCover")) { Text("票夹") }
+                TextButton({ model.edit() }, Modifier.testTag("addCover")) { Text("＋ 新增") }
+            }
+            Page.Detail -> ui.shelf?.library?.byId?.get(ui.detail?.current)?.let { CoverStub(it, area, null, dark = colors.dark) }
+            else -> Unit
         }
     }
 }
@@ -166,20 +233,19 @@ private class HomeLayer {
     @Composable
     fun Content(
         ui: JournalState, model: JournalModel, bar: BarSlot, active: Boolean, reduced: Boolean,
-        request: (Film) -> Unit
+        featured: String?, request: (Film) -> Unit, aboveFeed: @Composable BoxScope.() -> Unit
     ) {
         val shelf = ui.shelf ?: return
         CompositionLocalProvider(
             LocalTicketMotion provides if (reduced) null else motion,
-            LocalBarSlot provides if (preview) null else bar
+            LocalBarSlot provides bar
         ) {
             Box(Modifier.fillMaxSize().graphicsLayer { translationX = x }
                 .then(if (active || preview) Modifier else Modifier.clearAndSetSemantics {})
                 .pageInput(Page.Home, model)) {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                    Home(model, shelf, ui.sync, ui.appearance, ui.tickets, ui.returnTo, reduced || !active, request)
+                    Home(model, shelf, ui.sync, ui.appearance, ui.tickets, ui.returnTo, featured, reduced || !active, request, aboveFeed)
                 }
-                NavigationShade()
             }
         }
     }
@@ -201,61 +267,74 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
     }
     val screens = ui.screens
     val detailExit = remember { DetailExitRegistry() }
-    val bars = remember { Page.entries.associateWith { BarSlot() } }
+    val animation by rememberUpdatedState(rememberDetailMotion(ui.detail, reduced, model))
+    val bars = remember { Page.entries.associateWith { BarSlot(it) } }
     val home = remember { HomeLayer() }
 
     Box(Modifier.fillMaxSize()) {
         CompositionLocalProvider(LocalDetailExit provides detailExit) {
-            home.Content(ui, model, bars.getValue(Page.Home), screens.last() == Page.Home, reduced, request)
-            NavDisplay(backStack = screens, onBack = model::back, sceneStrategy = strategy,
+            // 海报从首页渐变下方起飞，返回时沿同一路径落下。只有提交后才把触摸交还首页。
+            val homeActive = screens.last() == Page.Home
+            val transfer = animation?.takeIf {
+                it.last.origin == Page.Home && (homeActive ||
+                    screens.last() == Page.Detail && (it.opening || (it.gesture?.edge ?: 0f) != 0f))
+            }
+            val shared = if (transfer != null) rememberGraphicsLayer() else null
+            fun reveal() = transfer?.controlsReveal() ?: 0f
+            home.Content(ui, model, bars.getValue(Page.Home), homeActive, reduced, animation?.last?.featured, request) {
+                if (shared != null) {
+                    val left = WindowInsets.safeDrawing.getLeft(LocalDensity.current, LocalLayoutDirection.current)
+                    Spacer(Modifier.matchParentSize().drawBehind {
+                        if (reveal() > 0f) translate(left = -left.toFloat()) { drawLayer(shared) }
+                    })
+                }
+            }
+            val navigation = if (shared == null) Modifier else Modifier.zIndex(if (homeActive) -1f else 0f).drawWithContent {
+                shared.record { this@drawWithContent.drawContent() }
+            }
+            // 影片与来源列表共用场景，收回海报时列表仍然在原位。
+            NavDisplay(backStack = screens - Page.Detail, modifier = navigation, onBack = model::back, sceneStrategy = strategy,
                 transitionSpec = {
-                    val toDetail = targetState.entries.last().contentKey == Page.Detail.name
-                    if (toDetail && !reduced) detailClickEnterTransition()
-                    else pageTransition(toDetail, reduced)
+                    pageTransition(reduced, fixedDetail = initialState.entries.lastOrNull()?.contentKey == latest.detail?.origin?.name)
                 },
                 popTransitionSpec = {
-                    val exitingDetail = initialState.entries.lastOrNull()?.contentKey == Page.Detail.name
-                    if (exitingDetail && detailExit.gestureExit) detailBackTransition()
-                    else if (exitingDetail && !reduced) detailClickPopTransition()
-                    else pageTransition(exitingDetail, reduced, returning = true)
+                    pageTransition(reduced, returning = true,
+                        fixedDetail = targetState.entries.lastOrNull()?.contentKey == latest.detail?.origin?.name)
                 },
                 predictivePopTransitionSpec = { edge ->
-                    detailExit.edgeSign = if (edge == androidx.navigationevent.NavigationEvent.EDGE_RIGHT) -1f else 1f
                     val exiting = initialState.entries.lastOrNull()?.contentKey
                     // 地图先收面板/城市层，放映先翻回正面：页内返回时不叠加外层路由水平滑出。
                     val internalMap = exiting == Page.Map.name && (model.places.city != null || model.places.panel == -1)
                     val internalReel = exiting == Page.Screening.name && latest.screening?.back == true
-                    detailExit.gestureExit = exiting == Page.Detail.name && !reduced
-                    when {
-                        internalMap || internalReel -> EnterTransition.None togetherWith ExitTransition.None
-                        exiting == Page.Detail.name && !reduced -> detailBackTransition()
-                        else -> pageTransition(exiting == Page.Detail.name, reduced, returning = true, edge = edge)
-                    }
+                    if (internalMap || internalReel) EnterTransition.None togetherWith ExitTransition.None
+                    else pageTransition(reduced, returning = true, edge = edge,
+                        fixedDetail = targetState.entries.lastOrNull()?.contentKey == latest.detail?.origin?.name)
                 },
                 entryProvider = { page ->
                     val sheet = useSheet && page in formPages
                     NavEntry(page, contentKey = page.name, metadata = if (sheet) dialog else emptyMap()) {
-                        val preview = !sheet && !reduced && isBackPreview(gestures)
-                        val motion = if (reduced) null else ticketMotion(page, latest.detail, latest.tickets, preview)
+                        val detail = animation?.takeIf { it.last.origin == page }
+                        val preview = !sheet && !reduced && (isBackPreview(gestures) || detail?.gesture != null)
+                        val motion = if (reduced) null else ticketMotion(page, detail, latest.detail, latest.tickets)
+                        val bar = if (sheet) null else bars.getValue(page)
+                        if (preview) bar?.FollowPage()
                         if (page == Page.Home) {
                             home.Scene(motion, preview)
-                            return@NavEntry
-                        }
-                        val bar = if (sheet || preview) null else bars.getValue(page)
-                        CompositionLocalProvider(LocalTicketMotion provides motion, LocalBarSlot provides bar) {
+                        } else CompositionLocalProvider(LocalTicketMotion provides motion, LocalBarSlot provides bar) {
                             val content: @Composable () -> Unit = {
                                 when (page) {
-                                    Page.Home -> Unit
+                                    Page.Home, Page.Detail -> Unit
                                     Page.Stats -> StatsScreen(latest, model, reduced)
                                     Page.Visits -> VisitsScreen(latest, model)
                                     Page.Share -> SharePreview(latest, model)
-                                    Page.Screening -> ScreeningScreen(latest, model, reduced, reading)
+                                    Page.Screening -> remember { latest.screening }?.let { reel ->
+                                        ScreeningScreen(reel, reduced, reading, model::back, activePage = latest.screening === reel)
+                                    }
                                     Page.Search -> SearchScreen(latest, model)
                                     Page.Cinemas, Page.Merges, Page.Cinema, Page.ChangeCinema, Page.Map, Page.Location ->
                                         VenueScreen(page, latest, model)
                                     Page.Titles -> TitlesScreen(latest, model)
                                     Page.Poster -> PosterChooser(latest, model, if (sheet) 0.dp else bottomInset)
-                                    Page.Detail -> Detail(latest, model, reduced, request)
                                     Page.Editor -> Editor(latest, model)
                                     Page.Settings -> SettingsPanel(latest, model)
                                     Page.Privacy -> PrivacyPanel(latest, model)
@@ -284,16 +363,12 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
                                 }
                             } else {
                                 val stage = page == Page.Screening
-                                // 详情根容器自行绘制纸面底色并随整页图层裁切；外层不再铺不透明底色，以便手势期间透出底层列表。
-                                val backdropColor = when {
-                                    stage -> Modifier.background(androidx.compose.ui.graphics.Color.Black)
-                                    page == Page.Detail -> Modifier
-                                    else -> Modifier.background(colors.paper)
-                                }
-                                Box(Modifier.fillMaxSize().then(backdropColor)
-                                    .then(if (page == Page.Detail) Modifier else Modifier.pageInput(page, model))
+                                val background = if (stage) androidx.compose.ui.graphics.Color.Black else colors.paper
+                                Box(Modifier.fillMaxSize().pageShadow().background(background)
+                                    .then(if (detail != null && latest.detail != null && !preview) Modifier.clearAndSetSemantics {} else Modifier)
+                                    .pageInput(page, model)
                                     .then(if (stage) Modifier else Modifier.imePadding())) {
-                                    if (page == Page.Detail || page == Page.Map || stage) {
+                                    if (page == Page.Map || stage) {
                                         body()
                                     } else {
                                         val sides = WindowInsetsSides.Horizontal + WindowInsetsSides.Top
@@ -301,13 +376,30 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
                                             body()
                                         }
                                     }
-                                    if (!stage) NavigationShade()
+                                }
+                            }
+                        }
+                        if (detail != null) key(detail) {
+                            val detailBar = bars.getValue(Page.Detail)
+                            if (preview && (!detail.opening || latest.detail != null)) detailBar.FollowPage()
+                            CompositionLocalProvider(LocalTicketMotion provides motion, LocalBarSlot provides detailBar) {
+                                Box(Modifier.fillMaxSize().imePadding()) {
+                                    Detail(latest, model, reduced, detail, request)
                                 }
                             }
                         }
                     }
                 })
+            // 两处使用同一帧的绘制结果。海报落在顶栏下方时，按钮和取样背景一同显现。
+            if (shared != null) Spacer(Modifier.matchParentSize().graphicsLayer {
+                alpha = 1f - reveal()
+            }.drawBehind { drawLayer(shared) })
+            if (screens.last() == Page.Detail && !ui.busy) {
+                animation?.let { DetailBackHandler(it, reduced, model) }
+            }
             val active = screens.last { !useSheet || it !in formPages }
+            // 系统导航区固定在窗口边缘，页面重叠时也只绘制一次。
+            if (active != Page.Screening) NavigationShade()
             WindowBar(active, bars, model)
         }
         // 写入时 JournalModel 不允许离开当前页，不预览无法提交的返回。

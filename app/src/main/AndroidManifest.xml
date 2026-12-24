@@ -15,13 +15,44 @@
         android:allowBackup="false"
         android:icon="@mipmap/yingjian"
         android:theme="@style/Theme.Yingjian">
+        <property android:name="miui.continuity.policy" android:value="5" />
+        <property android:name="android.window.PROPERTY_COMPAT_ALLOW_SMALL_COVER_SCREEN" android:value="1" />
+        <meta-data android:name="com.motorola.allow_activities_on_small_external_display" android:value="true" />
         <provider android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.shares" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_cards" />
         </provider>
+        <activity android:name=".CoverFlowActivity" android:exported="true"
+            android:label="影见票夹" android:theme="@style/Theme.Yingjian.Cover"
+            android:taskAffinity="${applicationId}.cover" android:launchMode="singleTask"
+            android:excludeFromRecents="true" android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|density|fontScale|fontWeightAdjustment|keyboardHidden">
+            <intent-filter>
+                <action android:name="miui.fliphome.default" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="oplus.intent.action.MINI_LAUNCHER_MAIN" />
+                <category android:name="android.intent.category.SECONDARY_HOME" />
+                <category android:name="oplus.intent.category.MINI_LAUNCHER" />
+            </intent-filter>
+            <meta-data android:name="miui.supportFlipFullScreen" android:value="0" />
+            <property android:name="miui.supportFlipWatchOverlayGroupView" android:value="false" />
+            <meta-data android:name="com.motorola.cli.allow_activity_on_cli" android:value="true" />
+            <meta-data android:name="moto_cli_default_display_mode" android:value="default" />
+        </activity>
+        <activity-alias android:name=".CoverLauncher" android:targetActivity=".CoverFlowActivity"
+            android:exported="true" android:enabled="false" android:label="影见票夹">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize" android:resizeableActivity="true">
+            <meta-data android:name="miui.supportFlipFullScreen" android:value="0" />
+            <property android:name="miui.supportFlipWatchOverlayGroupView" android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

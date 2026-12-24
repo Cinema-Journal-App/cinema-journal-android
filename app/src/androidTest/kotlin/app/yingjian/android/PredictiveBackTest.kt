@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.ViewRootForTest
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.IntSize
@@ -172,6 +174,16 @@ class PredictiveBackTest {
         scenario.onActivity { assertFalse(it.onBackPressedDispatcher.hasEnabledCallbacks()) }
     }
 
+    private fun touchScreen(down: Long, action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, y, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        try {
+            assertTrue(test.uiAutomation.injectInputEvent(event, true))
+        } finally {
+            event.recycle()
+        }
+    }
+
     // 从系统边缘注入触摸，直接向 dispatcher 发送进度无法检测窗口回调缺失。
     @Test fun systemEdgeMovesWholeDetailBeforeRelease() {
         Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 35 &&
@@ -182,13 +194,7 @@ class PredictiveBackTest {
         val screen = node("details").fetchSemanticsNode().boundsInWindow
         val down = SystemClock.uptimeMillis()
         fun touch(action: Int, x: Float) {
-            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, x, screen.center.y, 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try {
-                assertTrue(test.uiAutomation.injectInputEvent(event, true))
-            } finally {
-                event.recycle()
-            }
+            touchScreen(down, action, x, screen.center.y)
             compose.mainClock.advanceTimeBy(32)
         }
         touch(MotionEvent.ACTION_DOWN, 1f)
@@ -248,6 +254,124 @@ class PredictiveBackTest {
         settle()
         assertEquals(Page.Home, model.state.value.screens.last())
         assertNavigationIdle()
+    }
+
+    @Test fun toolbarRemainsPresentWhenHandingOffAfterBack() {
+        Assume.assumeTrue(motion)
+        val home = node("stats").fetchSemanticsNode().boundsInWindow
+        fun follow(tag: String, resting: Rect) {
+            repeat(30) { frame ->
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val actions = compose.onAllNodesWithTag(tag).fetchSemanticsNodes()
+                assertEquals("$tag 第 ${frame + 1} 帧", 1, actions.size)
+                if (frame == 29) assertEquals(resting, actions.single().boundsInWindow)
+            }
+        }
+        click("film-p02")
+        val back = node("back").fetchSemanticsNode().boundsInWindow
+        start("details")
+        move(.32f)
+        assertNotEquals(back, node("back").fetchSemanticsNode().boundsInWindow)
+        compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
+        follow("back", back)
+        start("details", BackEventCompat.EDGE_RIGHT)
+        move(.32f, BackEventCompat.EDGE_RIGHT)
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        follow("stats", home)
+        click("film-p02")
+        val root = compose.onRoot()
+        root.performTouchInput {
+            down(center)
+            repeat(5) { moveBy(Offset(0f, 40.dp.toPx()), 20) }
+        }
+        compose.mainClock.advanceTimeBy(96)
+        root.performTouchInput { up() }
+        follow("stats", home)
+        click("stats")
+        start("statsPager")
+        move(.45f)
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        follow("stats", home)
+    }
+
+    @Test fun returningFromToolsKeepsHomeButtonsInPlace() {
+        Assume.assumeTrue(motion)
+        val buttons = listOf("stats", "more").associateWith { node(it).fetchSemanticsNode().boundsInWindow }
+        for (tool in listOf("cinemas", "titles", "search")) {
+            click(tool)
+            compose.onNodeWithContentDescription("返回").performClick()
+            repeat(21) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                for ((tag, bounds) in buttons) {
+                    assertEquals("$tool → $tag 第 ${it + 1} 帧", bounds,
+                        compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInWindow)
+                }
+            }
+            settle()
+        }
+    }
+
+    @Test fun editorAndShareRevealTheSameStationaryDetail() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        click("film-p01")
+        val poster = posterWin()
+        fun verifyReturn() {
+            repeat(12) {
+                compose.mainClock.advanceTimeBy(32)
+                compose.waitForIdle()
+                compose.onNodeWithTag("clickPoster", useUnmergedTree = true).assertDoesNotExist()
+                val film = compose.onNodeWithTag("detailPoster").fetchSemanticsNode().boundsInWindow
+                assertEquals(poster, film)
+            }
+            settle()
+            node("pageNumber").assertTextEquals("1 / 36")
+        }
+        click("edit")
+        node("cancel").performClick()
+        verifyReturn()
+        click("share")
+        start("preview")
+        move(.46f)
+        assertEquals(poster, posterWin())
+        compose.onNodeWithTag("clickPoster", useUnmergedTree = true).assertDoesNotExist()
+        finish(cancel = true)
+        node("shareDone").performClick()
+        verifyReturn()
+        click("edit")
+        start("title")
+        move(.36f)
+        assertEquals(poster, posterWin())
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        verifyReturn()
+    }
+
+    @Test fun detailTextFadesAndRestoresWithTheGesture() {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
+        click("film-p02")
+        fun contrast(): Int {
+            val image = node("detailTitle").captureToImage().asAndroidBitmap()
+            var low = 255
+            var high = 0
+            for (y in 0 until image.height step 2) for (x in 0 until image.width step 2) {
+                val green = android.graphics.Color.green(image.getPixel(x, y))
+                low = minOf(low, green)
+                high = maxOf(high, green)
+            }
+            return high - low
+        }
+        val rest = contrast()
+        start("details")
+        move(.33f)
+        val mid = contrast()
+        assertTrue("片名对比度 $rest → $mid", mid in (rest / 5)..(rest * 4 / 5))
+        move(.12f)
+        assertTrue(contrast() > mid)
+        finish(cancel = true)
+        assertEquals(rest.toDouble(), contrast().toDouble(), 3.0)
     }
 
     @Test fun statsReopensDuringPopAndCanImmediatelyReturn() {
@@ -339,6 +463,41 @@ class PredictiveBackTest {
         assertFalse(has("stats"))
     }
 
+    @Test fun openingPullWithMovementOnUpCommitsAndListCanOpenAgain() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        node("feed").performScrollToIndex(2)
+        settle()
+        val screen = node("feed").fetchSemanticsNode().boundsInWindow
+        val x = screen.center.x
+        val y = screen.top + screen.height * .3f
+        val step = 32f * app.resources.displayMetrics.density
+        val card = node("film-p02").fetchSemanticsNode().boundsInRoot.center
+        val root = compose.onRoot()
+        root.performTouchInput { click(card) }
+        compose.mainClock.advanceTimeBy(160)
+        compose.waitForIdle()
+        assertEquals("p02", model.state.value.detail?.current)
+        compose.onNodeWithTag("clickPoster", useUnmergedTree = true).assertExists()
+        val down = SystemClock.uptimeMillis()
+        touchScreen(down, MotionEvent.ACTION_DOWN, x, y)
+        for (i in 1..6) {
+            touchScreen(down, MotionEvent.ACTION_MOVE, x, y + step * i)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue(has("stats"))
+        // 快甩时 ACTION_UP 仍可能携带最后一段位移。
+        touchScreen(down, MotionEvent.ACTION_UP, x, y + step * 6.5f)
+        compose.mainClock.advanceTimeBy(112)
+        compose.waitForIdle()
+        assertNull(model.state.value.detail)
+        root.performTouchInput { click(card) }
+        settle()
+        assertEquals("p02", model.state.value.detail?.current)
+        node("detailPoster").assertIsDisplayed()
+    }
+
     @Test fun cancelledPullCannotCommit() {
         Assume.assumeTrue(motion)
         click("film-p02")
@@ -411,6 +570,47 @@ class PredictiveBackTest {
         finish()
         node("film-p29").assertIsDisplayed()
         assertEquals(listOf(Page.Home), model.state.value.screens)
+    }
+
+    @Test fun featuredReturnKeepsCarouselWhenTicketIsFarAway() {
+        click("more")
+        click("layout-tickets")
+        val slides = model.state.value.shelf!!.library.featured
+        val index = slides.indexOfFirst { !has("film-${it.id}") }
+        assertTrue("样本中需要一张不在首屏的轮播票根", index >= 0)
+        repeat(index) { i ->
+            node("featured-${slides[i].id}").performTouchInput { swipeLeft() }
+            settle()
+        }
+        val id = slides[index].id
+        val hero = node("featured-$id")
+        val before = hero.fetchSemanticsNode().boundsInRoot
+        hero.performTouchInput { click() }
+        settle()
+        assertEquals(id, model.state.value.detail?.featured)
+        node("back").performClick()
+        compose.mainClock.advanceTimeBy(192)
+        assertEquals(before, hero.fetchSemanticsNode().boundsInRoot)
+        settle()
+        assertEquals(before, hero.fetchSemanticsNode().boundsInRoot)
+        assertNull(model.state.value.returnTo)
+        click("featured-$id")
+        val next = if (id == "p28") 26 else 27
+        node("details").performScrollToIndex(next)
+        settle()
+        click("back")
+        compose.onNodeWithTag("film-p${next + 1}").assertIsDisplayed()
+    }
+
+    @Test fun absentCarouselCoverReturnsToTheTicket() {
+        val id = model.state.value.shelf!!.library.featured.last().id
+        node("feed").performScrollToIndex(8)
+        settle()
+        compose.onNodeWithTag("featured-$id").assertIsNotDisplayed()
+        compose.runOnIdle { model.open(id, featured = true) }
+        settle()
+        click("back")
+        compose.onNodeWithTag("film-$id").assertIsDisplayed()
     }
 
     private fun pageBeyondHome(tickets: Boolean) {
@@ -732,6 +932,96 @@ class PredictiveBackTest {
         assertEquals("p03", model.state.value.detail?.current)
     }
 
+    @Test fun interruptedTicketFliesStraightBackToItsSlot() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        node("feed").performScrollToIndex(2)
+        settle()
+        val tile = tilePoster()
+        val root = compose.onRoot()
+        val cover = compose.onNodeWithTag("clickPoster", useUnmergedTree = true)
+        for (opening in listOf(96L, 192L, 352L)) {
+            compose.onNodeWithTag("film-p02").performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(opening)
+            root.performTouchInput {
+                down(Offset(center.x, height * .34f))
+                repeat(6) { moveBy(Offset(0f, 34.dp.toPx()), 12) }
+                up()
+            }
+            var previous = Float.POSITIVE_INFINITY
+            var last: Rect? = null
+            repeat(24) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.waitForIdle()
+                val rect = compose.onAllNodesWithTag("clickPoster", useUnmergedTree = true)
+                    .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@repeat
+                val distance = kotlin.math.abs(rect.top - tile.top)
+                assertTrue("展开 ${opening}ms 后下拉，海报越过票根 $rect → $tile", distance <= previous + 2f)
+                previous = distance
+                last = rect
+            }
+            assertEquals(tile, last)
+            assertNull(model.state.value.detail)
+            cover.assertDoesNotExist()
+            assertEquals(tile, tilePoster())
+        }
+    }
+
+    @Test fun repeatedTicketInterruptionsKeepListInteractive() = repeatOpenAndClose(tickets = true)
+
+    @Test fun repeatedWallInterruptionsKeepListInteractive() = repeatOpenAndClose(tickets = false)
+
+    private fun repeatOpenAndClose(tickets: Boolean) {
+        Assume.assumeTrue(motion)
+        if (tickets) {
+            click("more")
+            click("layout-tickets")
+        }
+        node("feed").performScrollToIndex(2)
+        settle()
+        scenario.onActivity { dispatcher = it.onBackPressedDispatcher }
+        val root = compose.onRoot()
+        val points = listOf("p01", "p02").associateWith {
+            compose.onNodeWithTag("film-$it").fetchSemanticsNode().boundsInRoot.center
+        }
+        // 从窗口坐标发触摸，语义 performClick 会绕过上层残留的点击区域。
+        repeat(16) { i ->
+            val id = if (i < 4 || i % 2 == 0) "p02" else "p01"
+            root.performTouchInput { click(points.getValue(id)) }
+            compose.mainClock.advanceTimeBy(listOf(560L, 192L, 370L, 225L, 350L, 470L)[i % 6])
+            compose.waitForIdle()
+            assertEquals("第 ${i + 1} 次打开", id, model.state.value.detail?.current)
+            compose.onNodeWithTag("details").assertExists()
+            when (i % 4) {
+                0, 1 -> root.performTouchInput {
+                    down(Offset(center.x, height * .34f))
+                    repeat(6) { moveBy(Offset(0f, 34.dp.toPx()), 12) }
+                    up()
+                }
+                2 -> {
+                    val edge = if (i % 8 == 2) BackEventCompat.EDGE_RIGHT else BackEventCompat.EDGE_LEFT
+                    compose.runOnIdle {
+                        dispatcher.dispatchOnBackStarted(BackEventCompat(0f, 600f, 0f, edge))
+                        dispatcher.dispatchOnBackProgressed(BackEventCompat(80f, 600f, .12f, edge))
+                    }
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.runOnIdle { dispatcher.onBackPressed() }
+                }
+                else -> compose.onNodeWithTag("back").performTouchInput { click() }
+            }
+            compose.mainClock.advanceTimeBy(listOf(228L, 160L, 328L, 176L)[i % 4])
+            compose.waitForIdle()
+            assertEquals("第 ${i + 1} 次返回", listOf(Page.Home), model.state.value.screens)
+        }
+        settle()
+        assertNavigationIdle()
+        assertFalse(has("detailRoot"))
+        root.performTouchInput { click(points.getValue("p02")) }
+        settle()
+        node("pageNumber").assertTextEquals("2 / 36")
+    }
+
     @Test fun backDuringOpening() {
         Assume.assumeTrue(motion)
         node("film-p02").performTouchInput { click() }
@@ -789,6 +1079,37 @@ class PredictiveBackTest {
         node("pageNumber").assertTextEquals("2 / 36")
     }
 
+    @Test fun ticketEntryKeepsPosterVisibleThroughHandoff() {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
+        click("more")
+        click("layout-tickets")
+        node("feed").performScrollToIndex(2)
+        settle()
+        node("film-p02").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(detailEntryMillis - 56L)
+        val overlay = compose.onNodeWithTag("clickPoster", useUnmergedTree = true)
+        overlay.assertExists()
+        val poster = compose.onNodeWithTag("detailPoster")
+        // 从窗口取海报右侧的纯色区域，包括飞行封面撤下的那一帧。
+        fun sample(): Int {
+            val pixels = poster.captureToImage().asAndroidBitmap()
+            return pixels.getPixel(pixels.width * 3 / 4, pixels.height / 2)
+        }
+        val samples = List(9) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            sample()
+        }
+        overlay.assertDoesNotExist()
+        val resting = samples.last()
+        samples.forEachIndexed { i, color ->
+            for (shift in listOf(16, 8, 0)) {
+                assertEquals("票根进场交接第 ${i + 1} 帧", (resting shr shift and 255).toDouble(),
+                    (color shr shift and 255).toDouble(), 12.0)
+            }
+        }
+    }
+
     @Test fun ordinaryBackFliesPosterHomeWhileDetailFades() {
         Assume.assumeTrue(motion)
         val tile = tilePoster()
@@ -809,6 +1130,228 @@ class PredictiveBackTest {
     }
 
     @Test fun ticketClickReturnsToSameCover() = checkTicketLanding()
+
+    @Test fun recycledTicketKeepsItsRowSpacingOnReturn() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        val feed = node("feed")
+        val root = compose.onRoot()
+        val library = model.state.value.shelf!!.library
+        // 年度首张票根没有上间距，后续行复用同一布局后要保留自己的间距。
+        for ((index, pause) in listOf(16L, 48L, 96L, 144L, 192L).withIndex()) {
+            feed.performScrollToIndex(3 + index)
+            settle()
+            root.performTouchInput {
+                down(Offset(center.x, height * .73f))
+                repeat(6) { moveBy(Offset(0f, -height * .055f), 38) }
+                up()
+            }
+            compose.mainClock.advanceTimeBy(pause)
+            root.performTouchInput { click(center) }
+            compose.mainClock.advanceTimeBy(32)
+            if (model.state.value.detail == null) {
+                val cards = compose.onAllNodes(hasClickAction() and hasAnyAncestor(hasTestTag("feed")))
+                    .fetchSemanticsNodes().filter { it.config.getOrElse(SemanticsProperties.TestTag) { "" }.startsWith("film-") }
+                val middle = root.fetchSemanticsNode().boundsInRoot.center
+                val closest = cards.minBy { (it.boundsInRoot.center - middle).getDistance() }
+                root.performTouchInput { click(closest.boundsInRoot.center) }
+                compose.mainClock.advanceTimeBy(32)
+            }
+            val film = library.byId.getValue(checkNotNull(model.state.value.detail).current)
+            val slot = compose.onNode(hasContentDescription(film.record.title) and
+                hasAnyAncestor(hasTestTag("film-${film.id}")), useUnmergedTree = true)
+            val position = slot.fetchSemanticsNode().boundsInRoot
+            compose.mainClock.advanceTimeBy(650)
+            compose.onNodeWithTag("back").performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(352)
+            val poster = compose.onNodeWithTag("clickPoster", useUnmergedTree = true)
+            assertEquals(film.id, position, poster.fetchSemanticsNode().boundsInRoot)
+            settle()
+            assertEquals(film.id, position, slot.fetchSemanticsNode().boundsInRoot)
+        }
+    }
+
+    @Test fun returningWallCoverTracksScrollingFeed() {
+        Assume.assumeTrue(motion)
+        checkScrollingLanding("clickPoster") { node("back").performTouchInput { click() } }
+    }
+
+    @Test fun returningTicketTracksScrollingFeed() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        checkScrollingLanding("clickPoster") { node("back").performTouchInput { click() } }
+        checkScrollingLanding("gesturePoster") {
+            start("details")
+            move(.12f)
+            compose.runOnIdle { dispatcher.onBackPressed() }
+        }
+        checkScrollingLanding("gesturePoster") {
+            compose.onRoot().performTouchInput {
+                down(Offset(center.x, height * .28f))
+                repeat(5) { moveBy(Offset(0f, 26.dp.toPx()), 16) }
+                up()
+            }
+        }
+    }
+
+    private fun checkScrollingLanding(tag: String, leave: () -> Unit) {
+        node("feed").performScrollToIndex(2)
+        settle()
+        val root = compose.onRoot()
+        val initial = tilePoster()
+        click("film-p02")
+        leave()
+        compose.mainClock.advanceTimeBy(192)
+        root.performTouchInput { down(Offset(center.x, height * .75f)) }
+        var last: Pair<Rect, Rect>? = null
+        for (frame in 1..10) {
+            root.performTouchInput { moveBy(Offset(0f, -10.dp.toPx()), 16) }
+            // 在这次滑动的布局完成后立即取样，多等一帧会掩盖落点滞后。
+            compose.waitForIdle()
+            val cover = compose.onAllNodesWithTag(tag, useUnmergedTree = true)
+                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: break
+            last = tilePoster() to cover
+            compose.mainClock.advanceTimeByFrame()
+        }
+        root.performTouchInput { cancel() }
+        val (tile, cover) = checkNotNull(last) { "返回时未看到 $tag" }
+        assertTrue("列表没有响应滑动", tile.top < initial.top)
+        assertEquals("返回时海报落后于列表", tile, cover)
+        settle()
+        assertFalse(has("detailRoot"))
+    }
+
+    @Test fun scrollingTicketOffscreenDoesNotBringBackDismissedPage() {
+        Assume.assumeTrue(motion)
+        click("more")
+        click("layout-tickets")
+        node("feed").performScrollToIndex(3)
+        settle()
+        click("film-p01")
+        node("back").performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(176)
+        val body = compose.onNodeWithTag("details", useUnmergedTree = true)
+        body.assertDoesNotExist()
+        compose.onRoot().performTouchInput {
+            down(Offset(center.x, height * .84f))
+            repeat(5) { moveBy(Offset(0f, -height * .13f), 14) }
+            up()
+        }
+        repeat(10) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            body.assertDoesNotExist()
+        }
+        settle()
+        compose.onNodeWithTag("film-p01").assertIsNotDisplayed()
+        assertNull(model.state.value.detail)
+    }
+
+    @Test fun ticketTransitionKeepsStatusShade() = checkTicketShade(top = true)
+
+    @Test fun ticketTransitionKeepsNavigationShade() = checkTicketShade(top = false)
+
+    private fun checkTicketShade(top: Boolean) {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
+        click("more")
+        click("layout-tickets")
+        val feed = node("feed")
+        feed.performScrollToIndex(6)
+        settle()
+        val root = compose.onRoot()
+        val size = root.fetchSemanticsNode().size
+        val view = (root.fetchSemanticsNode().root as ViewRootForTest).view
+        val bars = checkNotNull(ViewCompat.getRootWindowInsets(view)).getInsets(WindowInsetsCompat.Type.systemBars())
+        Assume.assumeTrue(size.height > size.width && (if (top) bars.top else bars.bottom) > 0)
+        val ticket = node("film-p04")
+        val rect = ticket.fetchSemanticsNode().boundsInRoot
+        // 让同一张暗色封面跨过系统栏，展开前几帧该处仍应保持首页的渐变。
+        val target = (if (top) 0f else size.height.toFloat()) - rect.height / 2f
+        feed.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, rect.top - target) }
+        settle()
+        val x = (rect.left + rect.width * .22f).roundToInt()
+        val y = if (top) bars.top / 2 else size.height - bars.bottom / 3
+        fun sample() = root.captureToImage().asAndroidBitmap().getPixel(x, y)
+        val before = sample()
+        compose.onNodeWithTag(if (top) "film-p04" else "film-p03").performClick()
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        fun checkShade(tolerance: Double = 8.0) {
+            val after = sample()
+            for (shift in 0..16 step 8) assertEquals("系统栏遮罩跳变", (before shr shift and 255).toDouble(),
+                (after shr shift and 255).toDouble(), tolerance)
+        }
+        checkShade()
+        settle()
+        node("back").performClick()
+        compose.mainClock.advanceTimeBy(288)
+        repeat(6) {
+            compose.waitForIdle()
+            checkShade()
+            compose.mainClock.advanceTimeByFrame()
+        }
+        if (top) {
+            settle()
+            click("film-p04")
+            start("details")
+            move(.12f)
+            compose.runOnIdle { dispatcher.onBackPressed() }
+            compose.mainClock.advanceTimeBy(208)
+            compose.waitForIdle()
+            // 松手早时封面会提前经过状态栏。此时海报本身仍在缩放，允许底图有少量色差。
+            val poster = compose.onNodeWithTag("gesturePoster", useUnmergedTree = true).fetchSemanticsNode()
+            assertTrue(poster.boundsInRoot.contains(Offset(x.toFloat(), y.toFloat())))
+            checkShade(20.0)
+        }
+    }
+
+    @Test fun returningCoverPassesUnderHomeToolbar() {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
+        click("more")
+        click("layout-tickets")
+        val feed = node("feed")
+        feed.performScrollToIndex(2)
+        settle()
+        val stats = node("stats")
+        val icon = stats.fetchSemanticsNode().boundsInRoot
+        val ticket = node("film-p01")
+        val dy = ticket.fetchSemanticsNode().boundsInRoot.top - icon.top + icon.height / 3f
+        feed.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
+        settle()
+        assertTrue(ticket.fetchSemanticsNode().boundsInRoot.contains(icon.center))
+        val expected = stats.captureToImage().asAndroidBitmap()
+        click("film-p01")
+        start("details")
+        move(.95f)
+        assertButtonVisible(expected, stats)
+        move(.84f)
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.mainClock.advanceTimeBy(48)
+        compose.waitForIdle()
+        compose.onNodeWithTag("gesturePoster", useUnmergedTree = true).assertExists()
+        assertButtonVisible(expected, stats)
+        settle()
+    }
+
+    // 按钮在语义树中存在时仍可能被海报盖住。比较按钮中央区域与首页静止时的画面。
+    private fun assertButtonVisible(expected: android.graphics.Bitmap, stats: SemanticsNodeInteraction) {
+        val actual = stats.captureToImage().asAndroidBitmap()
+        var error = 0L
+        var count = 0
+        for (y in expected.height / 4 until expected.height * 3 / 4) {
+            for (x in expected.width / 4 until expected.width * 3 / 4) {
+                val a = expected.getPixel(x, y)
+                val b = actual.getPixel(x, y)
+                for (shift in 0..16 step 8) {
+                    error += kotlin.math.abs((a shr shift and 255) - (b shr shift and 255))
+                    count++
+                }
+            }
+        }
+        assertTrue("统计按钮被遮挡，平均色差 ${error / count}", error < count * 10L)
+    }
 
     @Test fun ticketPhotoKeepsItsCropOnReturn() {
         scenario.close()
@@ -895,6 +1438,31 @@ class PredictiveBackTest {
         assertEquals(tile, preview.fetchSemanticsNode().boundsInRoot)
         compose.runOnIdle { dispatcher.onBackPressed() }
         checkHandoff()
+
+        // 短侧滑只收到一帧进度。跟踪飞行封面的四边，不能先越过票根再折回。
+        click(id)
+        start("details")
+        compose.runOnIdle { dispatcher.dispatchOnBackProgressed(BackEventCompat(65f, 600f, .09f, BackEventCompat.EDGE_LEFT)) }
+        compose.mainClock.advanceTimeByFrame()
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        var previous: Rect? = null
+        repeat(26) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+            val bounds = compose.onAllNodesWithTag("gesturePoster", useUnmergedTree = true)
+                .fetchSemanticsNodes().firstOrNull()?.boundsInRoot ?: return@repeat
+            previous?.let { assertCloserToSlot(it, bounds, tile) }
+            previous = bounds
+        }
+        assertEquals(tile, previous)
+        checkHandoff()
+    }
+
+    private fun assertCloserToSlot(before: Rect, after: Rect, tile: Rect) {
+        fun closer(a: Float, b: Float, end: Float) = kotlin.math.abs(b - end) <= kotlin.math.abs(a - end) + 2f
+        assertTrue("海报折返 $before → $after，票根 $tile",
+            closer(before.left, after.left, tile.left) && closer(before.top, after.top, tile.top) &&
+                closer(before.right, after.right, tile.right) && closer(before.bottom, after.bottom, tile.bottom))
     }
 
     @Test fun mapRestoresPanelThenSelectionThenOverview() {
@@ -926,6 +1494,24 @@ class PredictiveBackTest {
         assertEquals(Page.Map, model.state.value.screens.last())
         finish()
         node("stats").assertIsDisplayed()
+    }
+
+    @Test fun screeningSwipesKeepTheOriginalControlsDeadline() {
+        click("play-2026")
+        val reel = checkNotNull(model.state.value.screening)
+        compose.runOnIdle { reel.reveal() }
+        repeat(2) {
+            compose.mainClock.advanceTimeBy(1400)
+            compose.runOnIdle { reel.startDrag(); reel.dragBy(1f) }
+            compose.mainClock.advanceTimeBy(120)
+            compose.runOnIdle { reel.release(0f) }
+        }
+        assertTrue(has("pause"))
+        compose.mainClock.advanceTimeBy(1100)
+        assertFalse(has("pause"))
+        assertFalse(has("closePlay"))
+        assertFalse(has("scrubber"))
+        assertEquals(2, reel.index)
     }
 
     @Test fun flipIsReversibleBeforeLeavingScreening() {
@@ -977,6 +1563,28 @@ class PredictiveBackTest {
             val end = frame(.94f, .32f)
             assertEquals(tile.center.x, poster.center.x + end.translationX, .01f)
             assertEquals(tile.center.y, poster.center.y + end.translationY, .01f)
+        }
+    }
+
+    @Test fun tallTicketConvergesFromBothEdgesAndPullWithoutChangingDirection() {
+        val poster = Rect(175f, 296f, 726f, 1123f)
+        val tile = Rect(42f, 578f, 314f, 1259f)
+        for (edge in listOf(-1f, 0f, 1f)) {
+            val release = if (edge == 0f) .32f else .09f
+            val follow = if (edge == 0f) Offset(0f, 265f) else Offset.Zero
+            var previous: Rect? = null
+            for (i in 1..40) {
+                val frame = detailPageFrame(
+                    release + (1f - release) * i / 40, edge, follow, IntSize(900, 2260), Offset.Zero,
+                    poster, true, SourcePoster(tile, 20f, Unit, 0f), 32f, 24f, 20f, release
+                )
+                val rect = checkNotNull(frame.ticketBounds)
+                assertEquals(poster.center.y + frame.translationY, rect.center.y, .01f)
+                assertEquals(poster.width * frame.scale, rect.width, .01f)
+                previous?.let { assertCloserToSlot(it, rect, tile) }
+                previous = rect
+            }
+            assertEquals(tile, previous)
         }
     }
 

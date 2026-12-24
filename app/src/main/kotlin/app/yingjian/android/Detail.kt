@@ -1,9 +1,5 @@
 package app.yingjian.android
 
-import androidx.activity.OnBackPressedDispatcher
-import androidx.activity.BackEventCompat
-import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -27,48 +23,37 @@ import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import kotlin.math.abs
 
 @Composable
-fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete: (Film) -> Unit) {
-    var last by remember { mutableStateOf(ui.detail) }
-    SideEffect { if (ui.detail != null) last = ui.detail }
-    val scope = ui.detail ?: last ?: return
+internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, motion: DetailMotion, confirmDelete: (Film) -> Unit) {
+    val scope = ui.detail ?: motion.last
     val library = ui.shelf?.library ?: return
     val ids by rememberUpdatedState(remember(scope.ids, library) {
         scope.ids.filter { library.byId.containsKey(it) }
     })
     if (ids.isEmpty()) return
     val pager = rememberPagerState(initialPage = ids.indexOf(scope.current).coerceAtLeast(0)) { ids.size }
-    LaunchedEffect(pager, ids, ui.detail != null) {
+    LaunchedEffect(pager, ids, ui.detail != null, scope.current) {
         if (ui.detail == null) {
             pager.stopScroll()
             return@LaunchedEffect
         }
-        // 退场途中打开另一张时，导航仍可能复用同一个 Pager。
         val target = ids.indexOf(scope.current)
-        if (target >= 0 && target != pager.currentPage) pager.scrollToPage(target)
+        if (target >= 0 && target != pager.currentPage && !pager.isScrollInProgress) pager.scrollToPage(target)
         // 翻页尚未吸附时点返回，列表落点也要和屏幕上的页码一致。
         snapshotFlow { pager.currentPage }.collect { page -> ids.getOrNull(page)?.let(model::view) }
     }
     val page = pager.currentPage.coerceIn(ids.indices)
     val selected = library.byId.getValue(ids[page])
     val registry = LocalDetailExit.current
-    val view = LocalView.current
-    val onBackDispatcher = remember(view) { view.findViewTreeOnBackPressedDispatcherOwner()?.onBackPressedDispatcher }
     val density = LocalDensity.current
-    val navTransition = LocalNavAnimatedContentScope.current.transition
-    val sideProgress by navTransition.animateFloat(
-        transitionSpec = { if (registry?.gestureExit == true) tween(detailGestureMillis, easing = LinearEasing) else snap() },
-        label = "详情整页返回"
-    ) { if (it == EnterExitState.PostExit) 1f else 0f }
     val pullThresholdPx = with(density) { detailPullThreshold.toPx() }
     val pullResistancePx = with(density) { detailPullResistance.toPx() }
     val pullSlopPx = with(density) { 8.dp.toPx() }
@@ -77,189 +62,132 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
     val shadowPx = with(density) { 20.dp.toPx() }
     val topSafePx = WindowInsets.safeDrawing.getTop(density).toFloat()
     val bottomSafePx = WindowInsets.safeDrawing.getBottom(density).toFloat()
-    val pull = remember { DetailPullState() }
-    pull.bind(pullThresholdPx, pullResistancePx, pullSlopPx, reduce, onBackDispatcher)
-
+    val pull = remember(density) { DetailPullState(motion, model, pullThresholdPx, pullResistancePx, pullSlopPx) }
     val leaving = ui.detail == null
-    var returning by remember { mutableStateOf(false) }
-    val reopening = returning && !leaving
-    val firstFilm = ids[page] == scope.initialId
-    val reversingEntry = remember(leaving) {
-        leaving && firstFilm && navTransition.currentState == EnterExitState.PreEnter
-    }
-    val isClickExit = leaving && !reversingEntry && !pull.interrupted
+    val drag = motion.gesture
+    val opening = motion.opening && ids[page] == scope.initialId
+    val gesture = !opening && drag != null
+    val isClickExit = leaving && !opening && !gesture
+    val elapsed by if (isClickExit) motion.exit else motion.entry
     val posterRects = remember { mutableStateMapOf<String, Rect>() }
     var pageOriginRest by remember { mutableStateOf(Offset.Zero) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
     val currentId = ids[page]
     val targetKey = sourcePosterWindowKey(scope.origin, currentId, scope.featured == currentId)
     val entrySource = remember(targetKey) { registry?.sources?.get(targetKey) }
-    val entering = firstFilm && navTransition.currentState == EnterExitState.PreEnter && entrySource != null
-    val click = pull.interrupted ||
-        (!reduce && !pull.session && registry?.gestureExit != true && (leaving || reopening || entering))
-    val clickClock by navTransition.animateFloat(
-        transitionSpec = {
-            if (!click) snap() else tween(if (isClickExit) detailExitMillis else detailEntryMillis, easing = LinearEasing)
-        }, label = "详情点击转场"
-    ) { if (it == EnterExitState.Visible) 1f else 0f }
-    // 大列表首次布局可能跨过多个刷新周期。起步时限制单帧跳幅，将余下路程
-    // 按导航剩余时间分配，保持海报、纸面和工具栏同时落定。
-    var elapsed by remember(click, isClickExit) { mutableFloatStateOf(0f) }
-    pull.entryTime = if (click && !leaving) ({ elapsed }) else null
-    LaunchedEffect(click, isClickExit, reversingEntry, reopening, pull.interrupted, pull.held, leaving) {
-        if (!click) return@LaunchedEffect
-        val start = pull.interruptedAt
-        if (start != null) {
-            // 手指按住时冻结同一个进场画面，导航进入 Visible 也不替换飞行海报。
-            elapsed = start
-            if (pull.held) return@LaunchedEffect
-            val offset = pull.entryDrag
-            if (leaving) {
-                val clock = clickClock.coerceAtLeast(.001f)
-                snapshotFlow { clickClock }.collect {
-                    val remaining = 1f - (1f - it / clock).segment(0f, clickLanding)
-                    elapsed = start * remaining
-                    pull.entryDrag = offset * remaining
-                }
-            } else {
-                animate(0f, 1f, animationSpec = tween(240, easing = landingCurve)) { t, _ ->
-                    elapsed = start + (1f - start) * t
-                    pull.entryDrag = offset * (1f - t)
-                }
-                pull.interruptedAt = null
-            }
-            return@LaunchedEffect
-        }
-        if (reopening) {
-            // 同一详情路由还在栈中，导航不会重新播放进场。
-            animate(0f, 1f, animationSpec = tween(detailEntryMillis, easing = LinearEasing)) { value, _ -> elapsed = value }
-            returning = false
-            return@LaunchedEffect
-        }
-        if (leaving) returning = true
-        if (reversingEntry) {
-            // 从已经画到的位置倒放，避免突然补齐尚未展开的纸面。
-            val start = elapsed
-            val clock = clickClock.coerceAtLeast(.001f)
-            snapshotFlow { clickClock }.collect { elapsed = start * (it / clock).coerceIn(0f, 1f) }
-            return@LaunchedEffect
-        }
-        var previous = 0f
-        snapshotFlow { if (isClickExit) 1f - clickClock else clickClock }.collect { now ->
-            if (now > previous) {
-                val step = (1f - elapsed) * (now - previous) / (1f - previous)
-                elapsed += if (now < .7f) minOf(step, .065f) else step
-                previous = now
-            }
-        }
-    }
-    val gesture = !pull.interrupted && registry?.gestureExit == true
-    val source = if (isClickExit || gesture) registry?.sources?.get(targetKey) else entrySource
+    val click = !reduce && (isClickExit || opening && entrySource != null)
+    val source = if (opening && !leaving) entrySource else registry?.sources?.get(targetKey)
     val poster = posterRects[currentId]
     val canLand = source != null && poster != null && poster.width > 0 && poster.height > 0 &&
         sourceTargetUsable(source.rect, pageSize, topSafePx, bottomSafePx) &&
         posterWindowVisible(poster, pageSize, topSafePx, bottomSafePx)
+    // 返回已交给列表。用户把落点滑出屏幕后，不能重新启用整页退场。
+    if (leaving) {
+        val returningToCover = remember(targetKey) { canLand }
+        if (returningToCover && !canLand) return
+    }
+    // 布局和图层使用同一个落点。列表滑动时更新坐标，不在两次重组间切换退场方式。
+    fun currentSource(initial: SourcePoster) =
+        if (leaving) registry?.sources?.get(targetKey) ?: initial else initial
     val fly = click && canLand
-    val ticketGesture = gesture && canLand && source.endCornerPx == 0f
-    // 进场被拖离原位时也要隐藏列表封面，落位后再交还给列表。
-    val hideSource by remember(fly, isClickExit) {
-        derivedStateOf { fly && (if (isClickExit) elapsed < clickLanding else pull.entryDrag > 0f) }
+    val interruptedAt = remember(leaving) {
+        if (leaving && opening) motion.entry.floatValue else null
     }
-    DisposableEffect(registry, targetKey, hideSource) {
-        if (hideSource) registry?.clickSourceKey = targetKey
-        onDispose { if (registry?.clickSourceKey == targetKey) registry.clickSourceKey = null }
-    }
+    fun entryDrag(): Float = if (opening) drag?.progress ?: 0f else 0f
+    fun currentP(): Float = if (motion.opening || reduce) 0f else motion.gesture?.progress ?: 0f
 
-    fun currentP(): Float =
-        if (reduce || pull.interrupted || registry?.gestureExit != true) 0f
-        else sideProgress.coerceIn(0f, 1f)
-
-    // 手指位移只更新图层，不触发详情重组；来源缩略图的隐藏/恢复由快照流维护。
-    LaunchedEffect(registry, targetKey) {
-        if (registry == null) return@LaunchedEffect
-        snapshotFlow {
-            val p = currentP()
-            val source = registry.sources[targetKey]
-            val usable = source != null && pageSize.width > 0 &&
-                sourceTargetUsable(source.rect, pageSize, topSafePx, bottomSafePx)
-            Pair(p, usable)
-        }.collect { (p, usable) ->
-            val key = if (p > 0.004f && p < gestureLanding && usable) targetKey else null
-            if (registry.hiddenSourceKey != key) registry.hiddenSourceKey = key
-        }
-    }
-    LaunchedEffect(navTransition, pull, registry) {
-        // 取消时复位；提交后 PostExit 仍可能绘制一帧，保持落位直到销毁。
-        snapshotFlow {
-            navTransition.currentState == EnterExitState.Visible && navTransition.targetState == EnterExitState.Visible
-        }.collect { visible ->
-            if (visible && !pull.held) {
-                pull.resetAfterSettle()
-                registry?.gestureExit = false
-                registry?.hiddenSourceKey = null
+    val hideSource by remember(fly, gesture, canLand, isClickExit, drag, leaving) {
+        derivedStateOf {
+            when {
+                gesture && canLand -> currentP() > .004f && currentP() < gestureLanding
+                fly && isClickExit -> elapsed < clickLanding
+                fly -> entryDrag() > 0f || leaving && elapsed > ticketLift
+                else -> false
             }
         }
     }
-    DisposableEffect(registry) {
+    DisposableEffect(registry, targetKey, hideSource) {
+        if (hideSource) registry?.hiddenSourceKey = targetKey
         onDispose {
-            registry?.hiddenSourceKey = null
-            registry?.gestureExit = false
-            pull.resetAfterSettle()
+            if (registry?.hiddenSourceKey == targetKey) registry.hiddenSourceKey = null
         }
     }
 
-    val edgeRelease = remember(leaving) { if (leaving) sideProgress else 1f }
     fun gestureFrame(p: Float, pageSz: IntSize): DetailFrame {
         val w = pageSz.width.toFloat()
         val h = pageSz.height.toFloat()
-        val edgeSign = registry?.edgeSign ?: 1f
-        val isPull = pull.session
-        val frameEdge = if (isPull) 0f else edgeSign
-        val drag = minOf(p, pull.releaseProgress)
-        val follow = if (isPull) Offset(0f, pullResistancePx * drag / pullRange) else Offset.Zero
-        val prWin = posterRects[currentId]
+        val edge = drag?.edge ?: 0f
+        val release = drag?.release ?: 1f
+        val follow = if (edge == 0f) Offset(0f, pullResistancePx * minOf(p, release) / pullRange) else Offset.Zero
+        val prWin = poster
         val prLocal = if (prWin != null) prWin.translate(-pageOriginRest) else Rect(w * .3f, h * .2f, w * .7f, h * .2f + w * .6f)
         val pVisible = prWin != null && posterWindowVisible(prWin, pageSz, topSafePx, bottomSafePx)
         return detailPageFrame(
             progress = p,
-            edgeSign = frameEdge, followOffset = follow, releaseProgress = if (isPull) pull.releaseProgress else edgeRelease,
+            edgeSign = edge, followOffset = follow, releaseProgress = release,
             pageSize = pageSz, pageOriginInWindow = pageOriginRest,
             posterLocal = prLocal, posterVisible = pVisible,
-            target = registry?.sources?.get(targetKey)?.takeIf { sourceTargetUsable(it.rect, pageSz, topSafePx, bottomSafePx) },
+            target = if (canLand) currentSource(source) else null,
             cornerStartPx = cornerStartPx, minTargetPx = minTargetPx, shadowPx = shadowPx
         )
     }
 
+    val landing by remember(drag) {
+        derivedStateOf { drag != null && drag.progress > gestureTurn(drag.edge, drag.release) }
+    }
+    val ticketGesture = gesture && canLand && source.endCornerPx == 0f && landing
+    // 翻页容器可能晚一帧重组。详情海报在图层中直接读取本帧由过渡层绘制的场次。
+    val flyingId = rememberUpdatedState(if (fly || ticketGesture) currentId else null)
     val backdrop = rememberHazeState()
     // 只有飞行海报接过画面后才撤下正文。无可见落点时，整页一起离开。
-    val contentGone by remember(fly, isClickExit) {
-        derivedStateOf { fly && isClickExit && 1f - clickClock >= .18f }
+    val textExitEnd = .28f
+    val contentGone by remember(fly, leaving, isClickExit, gesture, drag, canLand) {
+        derivedStateOf {
+            leaving && when {
+                gesture -> canLand && currentP() >= gestureLanding
+                fly -> if (isClickExit) elapsed >= textExitEnd else elapsed <= entryTextStart
+                else -> false
+            }
+        }
     }
-    fun reveal(start: Float, end: Float) = when {
-        !click -> 1f
-        isClickExit && !fly -> 1f
-        isClickExit -> 1f - landingCurve.transform((1f - clickClock).segment(0f, .18f))
-        else -> landingCurve.transform(elapsed.segment(start, end))
+    if (gesture && contentGone && !ticketGesture) return
+    fun backdropAlpha() = when {
+        !click || isClickExit && !fly -> 1f
+        isClickExit -> 1f - landingCurve.transform(elapsed.segment(0f, textExitEnd))
+        else -> landingCurve.transform(elapsed.segment(.12f, .92f))
+    }
+    // 文字使用和海报相同的进度，反向拖动时逐帧恢复。正文淡出后才露出列表。
+    fun infoAlpha(): Float {
+        if (reduce) return 1f
+        val visibility = when {
+            !click -> 1f
+            isClickExit -> 1f - EaseInOut.transform(elapsed.segment(0f, if (fly) textExitEnd else .6f))
+            else -> EaseInOut.transform(elapsed.segment(entryTextStart, .85f))
+        }
+        val progress = if (opening) entryDrag() else currentP()
+        return visibility * (1f - EaseInOut.transform(progress.segment(.045f, gestureTextEnd)))
     }
     // 在共同父层上变换，海报、纸面和顶栏始终同步。
     Box(Modifier.fillMaxSize().graphicsLayer {
-        val drag = pull.entryDrag
-        if (drag > 0f && poster != null) {
+        val amount = entryDrag()
+        if (amount > 0f && poster != null) {
             val center = poster.center - pageOriginRest
             transformOrigin = TransformOrigin(center.x / size.width, center.y / size.height)
         }
-        scaleX = 1f - .24f * drag
+        scaleX = 1f - .24f * amount
         scaleY = scaleX
-        translationY = pullResistancePx * drag / pullRange
+        val edge = drag?.edge ?: 0f
+        translationX = edge * size.width * .64f * amount * (1f - amount)
+        translationY = if (edge == 0f) pullResistancePx * amount / pullRange else 0f
     }) {
         Box(
             Modifier
                 .fillMaxSize()
                 .onGloballyPositioned { coords ->
                     pageSize = coords.size
-                    if (!pull.session && pull.entryDrag == 0f && currentP() <= 0.0005f) pageOriginRest = coords.positionInWindow()
+                    if (motion.gesture == null) pageOriginRest = coords.boundsInWindow(clipBounds = false).topLeft
                 }
-                .then(if (ui.screens.last() == Page.Detail) pull.releaseModifier() else Modifier)
+                .then(if (!reduce && ui.screens.last() == Page.Detail && !ui.busy) pull.releaseModifier else Modifier)
                 .detailWholePageLayer {
                     val t = elapsed
                     val w = size.width
@@ -277,12 +205,12 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                             )
                             click && isClickExit -> {
                                 // 先收正文，再露出列表，避免两页文字透叠。
-                                val paper = 1f - landingCurve.transform(t.segment(.18f, .74f))
+                                val paper = 1f - landingCurve.transform(t.segment(textExitEnd, clickPaperEnd))
                                 DetailFrame(1f, 0f, 0f, .5f, .5f, 0f, 0f, w, h, 0f, 0f, paper)
                             }
                             p > 0.0001f -> {
                                 val frame = gestureFrame(p, pageSz)
-                                if (ticketGesture) frame.copy(alpha = 1f - p.segment(.84f, gestureLanding)) else frame
+                                if (ticketGesture) frame.copy(alpha = 1f - p.segment(gesturePaperFade, gestureLanding)) else frame
                             }
                             else -> DetailFrame(1f, 0f, 0f, .5f, .5f, 0f, 0f, w, h, 0f, 0f)
                         }
@@ -305,9 +233,7 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                     }
                 }.background(colors.paper)) {
                     if (!contentGone) {
-                        Box(Modifier.fillMaxSize().hazeSource(backdrop).graphicsLayer {
-                            alpha = reveal(.12f, .92f)
-                        }) {
+                        Box(Modifier.fillMaxSize().hazeSource(backdrop)) {
                             val scrolls = remember(pager, ids) { mutableStateMapOf<Int, ScrollState>() }
                             val threshold = with(density) { 96.dp.toPx() }
                             val paper = colors.paper
@@ -320,7 +246,7 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                                 val end = at(if (offset > 0) index + 1 else index - 1)
                                 return start + (end - start) * abs(offset)
                             }
-                            DetailBackdrop(page, ids, library, reduce)
+                            DetailBackdrop(page, ids, library, reduce, Modifier.graphicsLayer { alpha = backdropAlpha() })
                             Box(Modifier.fillMaxWidth().height(560.dp)
                                 .graphicsLayer { alpha = .75f * shade(threshold * 2) }.background(paper))
                             HorizontalPager(pager, key = { ids[it] }, modifier = Modifier.fillMaxSize().testTag("details")) { i ->
@@ -330,9 +256,10 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                                     scrolls[i] = scroll
                                     onDispose { scrolls.remove(i) }
                                 }
-                                DetailPage(film, fly && film.id == currentId, model, ui.photoRevision, confirmDelete, pull, scroll,
+                                DetailPage(film, flyingId, model, ui.photoRevision, confirmDelete, pull, scroll,
+                                    infoAlpha = { infoAlpha() },
                                     onPosterBounds = { rect ->
-                                        if (!pull.session && pull.entryDrag == 0f && !leaving && registry?.gestureExit != true) {
+                                        if (motion.gesture == null && !leaving) {
                                             posterRects[film.id] = rect
                                         }
                                     })
@@ -344,7 +271,7 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                     }
                 }
                 if (contentGone) return@CompositionLocalProvider
-                DetailActions(position = page + 1, total = ids.size, modifier = Modifier.windowInsetsPadding(
+                DetailActions(position = page + 1, total = ids.size, infoAlpha = ::infoAlpha, modifier = Modifier.windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
                     onBack = model::back,
                     onScreen = { model.play(start = selected.id) },
@@ -352,89 +279,52 @@ fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, confirmDelete
                     onEdit = { model.edit(selected) })
             }
         }
-        if (fly) {
-            TransitionPoster(selected, poster.translate(-pageOriginRest), source.rect.translate(-pageOriginRest),
-                source, isClickExit) { elapsed }
-        } else if (ticketGesture) {
-            TransitionPoster(selected, poster.translate(-pageOriginRest), source.rect.translate(-pageOriginRest),
-                source, exiting = true, gesture = { gestureFrame(it, pageSize) }) { currentP() }
+        if (fly || ticketGesture) {
+            TransitionPoster(selected, poster.translate(-pageOriginRest), source,
+                tile = { currentSource(source).rect.translate(-pageOriginRest) },
+                exiting = isClickExit || ticketGesture, interruptedAt = interruptedAt,
+                gesture = if (ticketGesture) ({ gestureFrame(it, pageSize) }) else null
+            ) { if (ticketGesture) currentP() else elapsed }
         }
     }
 }
 
-private class DetailPullState {
-    var px by mutableFloatStateOf(0f)
-    var session by mutableStateOf(false)
-    var releaseProgress by mutableFloatStateOf(1f)
-        private set
-    var entryTime: (() -> Float)? = null
-    var interruptedAt by mutableStateOf<Float?>(null)
-    val interrupted get() = interruptedAt != null
-    var held by mutableStateOf(false)
-    var entryDrag by mutableFloatStateOf(0f)
-    private val progress get() = pullRange * px / (px + resistancePx)
-    private var thresholdPx = 0f
-    private var resistancePx = 1f
-    private var slopPx = 20f
-    private var reduce = false
-    private var dispatcher: OnBackPressedDispatcher? = null
+private class DetailPullState(
+    private val motion: DetailMotion, private val model: JournalModel, private val thresholdPx: Float,
+    private val resistancePx: Float, private val slopPx: Float
+) {
+    private var px = 0f
     private var tracking = false
-    private var touchX = 0f
-    private var touchY = 0f
+    private var held = false
 
-    fun bind(
-        threshold: Float, resistance: Float, slop: Float, isReduce: Boolean, d: OnBackPressedDispatcher?
-    ) {
-        thresholdPx = threshold
-        resistancePx = resistance
-        slopPx = slop
-        reduce = isReduce
-        dispatcher = d
+    private fun dragBy(delta: Float): Float {
+        val previous = px
+        px = (px + delta).coerceAtLeast(0f)
+        if (px > slopPx) held = true
+        if (held) motion.follow(0f, pullRange * px / (px + resistancePx))
+        return px - previous
     }
-
-    fun resetAfterSettle() {
-        session = false
-        releaseProgress = 1f
-        px = 0f
-    }
-
-    private fun progressEvent(progress: Float) = BackEventCompat(touchX, touchY, progress, BackEventCompat.EDGE_LEFT)
 
     @Composable
     fun connection(scroll: ScrollState): NestedScrollConnection {
-        return remember(scroll, thresholdPx, resistancePx, slopPx, reduce) {
+        return remember(this, scroll) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (!tracking || source != NestedScrollSource.UserInput || reduce || scroll.canScrollBackward) return Offset.Zero
-                    if (!session && px <= 0f && available.y <= 0f) return Offset.Zero
-                    val next = (px + available.y).coerceAtLeast(0f)
-                    val change = next - px
-                    px = next
-                    if (!held && next > slopPx) {
-                        held = true
-                        interruptedAt = entryTime?.invoke()
-                        session = true
-                        dispatcher?.dispatchOnBackStarted(progressEvent(0f))
-                    }
-                    if (held) dispatcher?.dispatchOnBackProgressed(progressEvent(progress))
-                    if (interrupted) entryDrag = progress
-                    return Offset(0f, change)
+                    if (!tracking || source != NestedScrollSource.UserInput || scroll.canScrollBackward) return Offset.Zero
+                    if (!held && px <= 0f && available.y <= 0f) return Offset.Zero
+                    return Offset(0f, dragBy(available.y))
                 }
 
                 override suspend fun onPreFling(available: Velocity): Velocity {
-                    // 下拉会话期间吞掉纵向 fling，提交或回弹交由系统预测返回动画收尾。
-                    return if (session) Velocity(0f, available.y) else Velocity.Zero
+                    return if (held) Velocity(0f, available.y) else Velocity.Zero
                 }
             }
         }
     }
 
-    // 只有持有本次按下事件的监听器才能发起预览。退场时正文仍可能收到嵌套滚动。
-    fun releaseModifier(): Modifier = Modifier.pointerInput(this) {
+    val releaseModifier: Modifier = Modifier.pointerInput(this) {
         awaitEachGesture {
             val down = awaitFirstDown(pass = PointerEventPass.Initial)
-            touchX = down.position.x
-            touchY = down.position.y
             var velocityY = 0f
             var released = false
             tracking = true
@@ -442,28 +332,30 @@ private class DetailPullState {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     val change = event.changes.first()
+                    // 抬起时仍可能移动。先区分正常松手和系统取消，再消费最后一段位移。
+                    val ended = event.changes.none { it.pressed }
+                    if (ended) released = !change.isConsumed
                     val dt = change.uptimeMillis - change.previousUptimeMillis
-                    if (dt > 0 && change.positionChanged()) {
-                        velocityY = (change.position.y - change.previousPosition.y) * 1000f / dt
+                    if (change.positionChanged()) {
+                        val dy = change.position.y - change.previousPosition.y
+                        if (dt > 0) velocityY = dy * 1000f / dt
+                        // 进场时纸面还没有铺满窗口，落在纸面外的下拉也由整页处理。
+                        val travel = change.position - down.position
+                        if (motion.opening && (held || travel.y > maxOf(slopPx, abs(travel.x)))) {
+                            dragBy(if (held) dy else travel.y)
+                            change.consume()
+                        }
                     }
-                    touchX = change.position.x
-                    touchY = change.position.y
-                    if (event.changes.none { it.pressed }) {
-                        // Compose 将系统取消映射为已经消费的抬起事件。
-                        released = !change.isConsumed
-                        break
-                    }
+                    if (ended) break
                 }
             } finally {
                 tracking = false
                 if (held) {
-                    held = false
-                    if (released && (px > thresholdPx || (px > slopPx && velocityY > 2500f))) {
-                        releaseProgress = progress
-                        dispatcher?.onBackPressed()
-                    } else dispatcher?.dispatchOnBackCancelled()
+                    if (released && (px > thresholdPx || (px > slopPx && velocityY > 2500f))) model.back()
+                    else motion.gesture?.cancelled = true
                 }
-                if (!session) px = 0f
+                held = false
+                px = 0f
             }
         }
     }
@@ -471,7 +363,7 @@ private class DetailPullState {
 
 // 整数是单片背景，小数是相邻两片的混合比例。快速连翻、折返都从当前色彩接续。
 @Composable
-private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduced: Boolean) {
+private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduced: Boolean, modifier: Modifier) {
     val position = remember(ids) { Animatable(page.toFloat()) }
     LaunchedEffect(position, page, reduced) {
         val target = page.toFloat()
@@ -483,7 +375,7 @@ private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduc
     }
     val paper = colors.paper
     val shade = if (colors.dark) .7f else .5f
-    Box(Modifier.fillMaxWidth().height(560.dp).clipToBounds().background(paper).testTag("detailBackdrop")) {
+    Box(modifier.fillMaxWidth().height(560.dp).clipToBounds().background(paper).testTag("detailBackdrop")) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }) {
             for (index in layers) key(ids[index]) {
                 val item = library.byId.getValue(ids[index])
@@ -501,47 +393,52 @@ private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduc
 
 @Composable
 private fun DetailPage(
-    film: Film, flying: Boolean, model: JournalModel, revision: Int, remove: (Film) -> Unit,
-    pull: DetailPullState, scroll: ScrollState, onPosterBounds: (Rect) -> Unit
+    film: Film, flyingId: State<String?>, model: JournalModel, revision: Int, remove: (Film) -> Unit,
+    pull: DetailPullState, scroll: ScrollState, infoAlpha: () -> Float, onPosterBounds: (Rect) -> Unit
 ) {
     val posterAction = Modifier.testTag("detailPoster").clickable(onClickLabel = "更换海报") {
         model.pickPoster(film.record.title)
     }
     BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(pull.connection(scroll))) {
-        val wide = maxWidth >= 768.dp
+        val safe = WindowInsets.safeDrawing.asPaddingValues()
+        val direction = LocalLayoutDirection.current
+        val available = maxWidth - safe.calculateLeftPadding(direction) - safe.calculateRightPadding(direction)
+        val wide = available >= 768.dp
+        val narrow = available < 320.dp
+        val poster = posterAction.width(if (wide) 320.dp else if (narrow) minOf(available * .54f, maxHeight * .32f) else 210.dp).aspectRatio(2f / 3)
+            .onGloballyPositioned { if (it.isAttached) onPosterBounds(it.boundsInWindow(clipBounds = false)) }
+            .graphicsLayer { alpha = if (flyingId.value == film.id) 0f else 1f }
         Column(Modifier.fillMaxSize()
-            .verticalScroll(scroll).safeDrawingPadding().padding(horizontal = if (wide) 32.dp else 20.dp)
+            .verticalScroll(scroll).safeDrawingPadding().padding(horizontal = if (wide) 32.dp else if (narrow) 10.dp else 20.dp)
             .padding(top = 72.dp, bottom = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (wide) {
                 Row(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp,Alignment.CenterHorizontally)) {
-                    Poster(film,posterAction.width(320.dp).aspectRatio(2f/3)
-                        .onGloballyPositioned { if (it.isAttached) onPosterBounds(Rect(it.positionInWindow(), it.size.toSize())) }
-                        .graphicsLayer { alpha = if (flying) 0f else 1f }, radius = 15.dp, shadow = 23.dp, size = 500)
-                    Column(Modifier.widthIn(max = 520.dp).weight(1f,fill = false),horizontalAlignment = Alignment.Start) {
+                    Poster(film, poster, radius = 15.dp, shadow = 23.dp, size = 500)
+                    Column(Modifier.widthIn(max = 520.dp).weight(1f, fill = false).graphicsLayer { alpha = infoAlpha() },
+                        horizontalAlignment = Alignment.Start) {
                         TicketInfo(film, model, revision, remove, wide = true)
                     }
                 }
             } else {
-                Poster(film,posterAction.width(210.dp).aspectRatio(2f/3)
-                    .onGloballyPositioned { if (it.isAttached) onPosterBounds(Rect(it.positionInWindow(), it.size.toSize())) }
-                    .graphicsLayer { alpha = if (flying) 0f else 1f }, radius = 13.dp, shadow = 24.dp, size = 500)
-                Spacer(Modifier.height(26.dp))
-                Column(Modifier.widthIn(max = 520.dp),horizontalAlignment = Alignment.CenterHorizontally) { TicketInfo(film,model,revision,remove) }
+                Poster(film, poster, radius = 13.dp, shadow = 24.dp, size = 500)
+                Spacer(Modifier.height(if (narrow) 14.dp else 26.dp))
+                Column(Modifier.widthIn(max = 520.dp).graphicsLayer { alpha = infoAlpha() },
+                    horizontalAlignment = Alignment.CenterHorizontally) { TicketInfo(film, model, revision, remove, narrow = narrow) }
             }
         }
     }
 }
 
 @Composable
-private fun TicketInfo(film: Film, model: JournalModel, revision: Int, remove: (Film) -> Unit, wide: Boolean = false) {
+private fun TicketInfo(film: Film, model: JournalModel, revision: Int, remove: (Film) -> Unit, wide: Boolean = false, narrow: Boolean = false) {
     val align = if (wide) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center
-    Text(film.record.title, color = colors.ink, fontSize = if (wide) 34.sp else 26.sp,
-        lineHeight = if (wide) 41.sp else 33.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp,
+    Text(film.record.title, color = colors.ink, fontSize = if (wide) 34.sp else if (narrow) 20.sp else 26.sp,
+        lineHeight = if (wide) 41.sp else if (narrow) 25.sp else 33.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp,
         style = androidx.compose.ui.text.TextStyle(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
         textAlign = align, modifier = Modifier.testTag("detailTitle").semantics { heading() })
     if (film.posterCaption.isNotEmpty()) Text(film.posterCaption, Modifier.padding(top = 7.dp),
         color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp, textAlign = align)
-    Spacer(Modifier.height(26.dp))
+    Spacer(Modifier.height(if (narrow) 14.dp else 26.dp))
     TicketStub(film)
     ArchivedTicketRow(model.photos, film.id, revision)
     Spacer(Modifier.height(18.dp))

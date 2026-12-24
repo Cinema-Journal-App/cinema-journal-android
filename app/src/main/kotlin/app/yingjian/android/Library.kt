@@ -109,6 +109,11 @@ class Shelf(val library: Library, val options: Options, val today: String, val s
 data class Commit(val shelf: Shelf, val deletion: Deleted?, val id: String)
 
 // 只有这个对象持有原始快照。新快照成功写入后才发布界面数据。
+internal fun loadCoverFilms(directory: String): List<Film> {
+    val snapshot = localStoreLoad(directory, false, "", "")
+    return dataJson.decodeFromString<Library>(buildLibrary(snapshot, localDay(), 0)).items
+}
+
 class LibraryStore(context: Context) {
     private val directory = context.filesDir.path
     private val vault = CredentialStore(context)

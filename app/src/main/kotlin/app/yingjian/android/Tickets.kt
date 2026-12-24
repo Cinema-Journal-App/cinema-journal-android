@@ -189,11 +189,12 @@ fun TicketCard(
     onLongClick: (() -> Unit)? = null, onClick: () -> Unit
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
-    val stub = (tileWidth * .16f).coerceIn(48.dp, 64.dp)
-    val cover = minOf(tileWidth / 3, if (wide) 131.dp else 120.dp)
+    val narrow = tileWidth < 268.dp
+    val stub = (tileWidth * .16f).coerceIn(if (narrow) 35.dp else 48.dp, 64.dp)
+    val cover = minOf(tileWidth / (if (narrow) 3.55f else 3f), if (wide) 131.dp else 120.dp)
     val detailsWidth = tileWidth - stub - cover - 24.dp
-    val separatePrice = film.record.price != null && detailsWidth < 104.dp * scale
-    val height = (if (wide) 196.dp else 188.dp) + 143.dp * (scale - 1f) +
+    val separatePrice = !narrow && film.record.price != null && detailsWidth < 104.dp * scale
+    val height = (if (wide) 196.dp else if (narrow) 154.dp else 188.dp) + 143.dp * (scale - 1f) +
         (if (separatePrice) 22.dp * scale else 0.dp)
     val rec = film.record
     val interaction = remember { MutableInteractionSource() }
@@ -211,14 +212,16 @@ fun TicketCard(
         .clearAndSetSemantics { contentDescription = film.spokenSummary }) {
         TicketCover(film, Modifier.fillMaxHeight().width(cover)
             .posterFlight(film.id, sourceCorner = colors.sideTicket, endCorner = 0.dp))
-        Column(Modifier.fillMaxHeight().weight(1f).padding(horizontal = 12.dp, vertical = 14.dp)) {
+        Column(Modifier.fillMaxHeight().weight(1f)
+            .padding(horizontal = if (narrow) 8.dp else 12.dp, vertical = if (narrow) 9.dp else 14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 if (detailsWidth >= 191.dp * scale) Eyebrow("ADMIT ONE", colors.accent)
                 Text(film.fullDate.substringBefore(' '), color = colors.muted, fontSize = 11.sp, lineHeight = 14.sp,
                     fontFamily = mono, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp))
             }
             Spacer(Modifier.height(10.dp))
-            Text(rec.title, color = colors.ink, fontSize = colors.ticketTitle, lineHeight = 23.sp,
+            Text(rec.title, color = colors.ink, fontSize = if (narrow) 16.sp else colors.ticketTitle,
+                lineHeight = if (narrow) 19.sp else 23.sp,
                 letterSpacing = 0.sp, fontWeight = FontWeight.Bold, maxLines = 2,
                 style = androidx.compose.ui.text.TextStyle(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
                 overflow = TextOverflow.Ellipsis)
@@ -228,7 +231,11 @@ fun TicketCard(
             if (film.placeLine.isNotBlank()) Text(film.placeLine, Modifier.padding(top = 3.dp), color = colors.muted,
                 fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Spacer(Modifier.height(10.dp))
-            if (separatePrice) {
+            if (narrow) {
+                Text(listOf(film.shortFormat, film.priceLabel.takeIf { rec.price != null }.orEmpty())
+                    .filter { it.isNotBlank() }.joinToString(" · "), fontSize = 11.sp, lineHeight = 14.sp,
+                    color = colors.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (separatePrice) {
                 CompactTags(film)
                 Text(film.priceLabel, Modifier.padding(top = 4.dp), color = colors.ink,
                     fontSize = 12.sp, lineHeight = 16.sp, fontFamily = mono, maxLines = 1)

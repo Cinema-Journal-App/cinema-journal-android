@@ -31,12 +31,17 @@ import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
 @Composable
-fun CoverImage(path: String?, width: Int, modifier: Modifier, backdrop: Boolean = false) {
-    if (path.isNullOrBlank()) return
+internal fun rememberCover(path: String?, width: Int): Bitmap? {
+    if (path.isNullOrBlank()) return null
     val catalog = LocalFilms.current
-    var photo by remember(path, width) { mutableStateOf<Bitmap?>(catalog.thumbnail(path, width)) }
+    var photo by remember(path, width) { mutableStateOf(catalog.thumbnail(path, width)) }
     LaunchedEffect(path, width) { catalog.image(path, width) { photo = it } }
-    photo?.let { picture ->
+    return photo
+}
+
+@Composable
+fun CoverImage(path: String?, width: Int, modifier: Modifier, backdrop: Boolean = false) {
+    rememberCover(path, width)?.let { picture ->
         val bitmap = remember(picture, backdrop) {
             if (backdrop) picture.scale(6, 9) else picture
         }

@@ -1,5 +1,10 @@
 package app.yingjian.android
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -71,10 +76,33 @@ internal enum class BarSymbol(outline: String, solid: String = "", weight: Float
     }
 }
 
+internal data class BarTitle(val text: String = "", val wordmark: Boolean = false) {
+    val empty get() = text.isEmpty() && !wordmark
+
+    @Composable
+    fun Draw() {
+        if (wordmark) Wordmark(compact = true)
+        else if (text.isNotEmpty()) Text(text, color = colors.ink, fontWeight = FontWeight.SemiBold,
+            fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
 // 普通切页只有栈顶的工具栏，点击区域和图标都留在窗口坐标系。
 // 手势预览和独立窗口在页面内绘制，随整页一起移动。
-internal class BarSlot {
+internal class BarSlot(val page: Page) {
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+    var title by mutableStateOf(BarTitle())
+    var inPage by mutableStateOf(false)
+        private set
+
+    // 两处布局共用一个位置开关。预览结束时内容仍在，窗口无需等待下一帧重新注册。
+    @Composable
+    fun FollowPage() {
+        DisposableEffect(this) {
+            inPage = true
+            onDispose { inPage = false }
+        }
+    }
 }
 internal val LocalBarSlot = compositionLocalOf<BarSlot?> { null }
 private val LocalBarInput = compositionLocalOf<Modifier> { Modifier }
@@ -86,11 +114,23 @@ internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalMod
     var shown by remember { mutableStateOf(active) }
     val owner = if (active == Page.Screening || bars.getValue(active).content != null) active else shown
     SideEffect { shown = owner }
-    val draw = bars.getValue(owner).content ?: return
-    key(owner) {
-        Box(Modifier.fillMaxWidth().windowInsetsPadding(
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-        )) {
+    val slot = bars.getValue(owner)
+    if (slot.inPage) return
+    val draw = slot.content ?: return
+    Box(Modifier.fillMaxWidth().windowInsetsPadding(
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    )) {
+        // 只过渡居中文字。按钮和热区立即切到当前页面，地图和详情有自己的浮动控件。
+        if (owner != Page.Detail && owner != Page.Map) {
+            Box(Modifier.align(Alignment.Center).padding(horizontal = 82.dp)) {
+                if (LocalReducedMotion.current) slot.title.Draw()
+                else AnimatedContent(slot.title, contentAlignment = Alignment.Center, transitionSpec = {
+                    val delay = if (initialState.empty) 0 else 75
+                    (fadeIn(tween(130, delayMillis = delay)) togetherWith fadeOut(tween(75))).using(null)
+                }, label = "顶栏标题") { it.Draw() }
+            }
+        }
+        key(owner) {
             // 只拦截失去焦点的页面按钮，按钮之间仍可起手滚动和下拉刷新。
             CompositionLocalProvider(LocalBarInput provides Modifier.pageInput(owner, model)) {
                 draw()
@@ -101,32 +141,33 @@ internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalMod
 
 @Composable
 internal fun JournalBar(
-    modifier: Modifier = Modifier, title: String = "", content: @Composable BoxScope.() -> Unit
+    modifier: Modifier = Modifier, title: String = "", wordmark: Boolean = false, content: @Composable BoxScope.() -> Unit
 ) {
     val slot = LocalBarSlot.current
-    val source = if (slot == null) null else LocalContentBackdrop.current
+    val inPage = slot == null || slot.inPage
+    val heading = BarTitle(title, wordmark)
+    // 首页、详情的取样层独立于顶栏。表单的取样层包含顶栏，页内绘制时不能取样自身。
+    val source = if (!inPage || slot?.page == Page.Home || slot?.page == Page.Detail) LocalContentBackdrop.current else null
     val draw: @Composable () -> Unit = {
         CompositionLocalProvider(LocalContentBackdrop provides source) {
             Box(modifier.fillMaxWidth().height(barHeight).padding(horizontal = 14.dp)) {
-                if (title.isNotEmpty()) {
-                    Text(title, Modifier.align(Alignment.Center).padding(horizontal = 68.dp),
-                        color = colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (inPage && !heading.empty) {
+                    Box(Modifier.align(Alignment.Center).padding(horizontal = 68.dp)) { heading.Draw() }
                 }
                 content()
             }
         }
     }
-    if (slot == null) {
-        draw()
-    } else {
-        Spacer(Modifier.fillMaxWidth().height(barHeight))
+    if (slot != null) {
         val latest by rememberUpdatedState(draw)
+        SideEffect { slot.title = heading }
         DisposableEffect(slot) {
-            slot.content = { latest() }
-            onDispose { slot.content = null }
+            val controls: @Composable () -> Unit = { latest() }
+            slot.content = controls
+            onDispose { if (slot.content === controls) slot.content = null }
         }
     }
+    if (inPage) draw() else Spacer(Modifier.fillMaxWidth().height(barHeight))
 }
 
 private fun Modifier.barSurface(kind: FrostKind) =

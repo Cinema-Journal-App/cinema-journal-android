@@ -20,6 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -81,7 +82,7 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
     private var lastPull: Long? = null
     @Volatile private var active: AtomicBoolean? = null
     val forms = SettingsForms()
-    val catalog = FilmCatalog(application.cacheDir, viewModelScope)
+    val catalog = FilmCatalog.shared(application.cacheDir)
     val matcher = PosterMatcher(viewModelScope, ::applyPosters)
     var search = SearchSession()
         private set
@@ -289,6 +290,30 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
         val library = ui.shelf?.library ?: return
         if (ui.busy || id !in library.byId) return
         ui = ui.copy(detail = Browsing(library.items.map { it.id }, id, Page.Home, id.takeIf { featured }))
+    }
+
+    private var coverRequest: Job? = null
+    fun homeFromCover() {
+        coverRequest?.cancel()
+        if (ui.editing != null || ui.panel != null || ui.posterFor != null || ui.preview != null ||
+            ui.venuePages.lastOrNull() in listOf(Page.ChangeCinema, Page.Location)) return
+        ui = ui.copy(tool = null, visits = null, venuePages = emptyList(), detail = null, sharing = null, screening = null)
+    }
+
+    fun openFromCover(id: String) {
+        coverRequest?.cancel()
+        coverRequest = viewModelScope.launch {
+            // 冷启动等片库就绪，已有表单先留给用户完成。
+            state.first { !it.busy && it.shelf != null && it.editing == null && it.posterFor == null &&
+                it.panel == null && it.preview == null && it.venuePages.lastOrNull() !in listOf(Page.ChangeCinema, Page.Location) }
+            val library = ui.shelf?.library ?: return@launch
+            if (id !in library.byId) {
+                ui = ui.copy(error = "这场观影记录已不存在。")
+                return@launch
+            }
+            val base = ui.copy(screening = null, sharing = null, detail = null)
+            ui = base.copy(detail = Browsing(library.items.map { it.id }, id, base.screens.last()))
+        }
     }
 
     fun view(id: String) { ui.detail?.let { ui = ui.copy(detail = it.copy(current = id)) } }

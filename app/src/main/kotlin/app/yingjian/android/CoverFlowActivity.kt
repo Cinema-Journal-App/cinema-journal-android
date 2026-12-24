@@ -1,0 +1,163 @@
+package app.yingjian.android
+
+import android.app.ActivityOptions
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.view.Display
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.*
+
+internal const val COVER_HOME = "app.yingjian.android.COVER_HOME"
+internal const val COVER_FILM = "app.yingjian.android.coverFilm"
+
+// 小米内外屏轮流成为默认显示器。用当前面板的比例区分两面，分屏和浮窗不改变面板。
+private val xiaomiFlip by lazy {
+    Build.MANUFACTURER.equals("Xiaomi", true) && (Build.DEVICE in setOf("bixi", "ruyi") ||
+        runCatching { Class.forName("miui.util.MiuiMultiDisplayTypeInfo")
+            .getMethod("isFlipDevice").invoke(null) == true }.getOrDefault(false))
+}
+
+internal fun JournalActivity.onFlipCover(): Boolean {
+    if (!xiaomiFlip || Build.VERSION.SDK_INT < 30) return false
+    val mode = display?.mode ?: return false
+    return maxOf(mode.physicalWidth, mode.physicalHeight) < minOf(mode.physicalWidth, mode.physicalHeight) * 1.5f
+}
+
+class CoverFlowActivity : JournalActivity() {
+    private val prefs by lazy { getSharedPreferences("journal", MODE_PRIVATE) }
+    private var reel by mutableStateOf<Screening?>(null)
+    private var loading by mutableStateOf(true)
+    private var failed by mutableStateOf(false)
+    private var loadJob: Job? = null
+    private var folded = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        folded = savedInstanceState?.getBoolean("folded") == true || onFlipCover()
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
+        }
+        setContent {
+            val current = reel
+            JournalSystemBars(window, dark = true, projecting = true)
+            JournalTheme(true) {
+                BackHandler { finish() }
+                CompositionLocalProvider(LocalFilms provides FilmCatalog.shared(application.cacheDir),
+                    LocalReducedMotion provides (reduced || reading)) {
+                    if (current != null) {
+                        key(current) {
+                            ScreeningScreen(current, reduced || reading, reading, ::finish, onDetail = ::openDetail, onHome = ::openHome)
+                        }
+                    } else {
+                        Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                            horizontalAlignment = Alignment.CenterHorizontally) {
+                            if (loading) CircularProgressIndicator(color = colors.amber)
+                            else {
+                                Text(if (failed) "暂时无法读取片库" else "票夹还是空的\n在影见里添加一场观影记录吧",
+                                    Modifier.testTag("coverMessage"), color = Color.White, textAlign = TextAlign.Center)
+                                TextButton(::openHome, Modifier.testTag("coverHome")) { Text("打开影见") }
+                                if (failed) TextButton(::load) { Text("重新读取") }
+                                TextButton(::finish) { Text("关闭") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        load()
+    }
+
+    private fun load() {
+        loadJob?.cancel()
+        loading = true
+        loadJob = lifecycleScope.launch {
+            try {
+                val films = withContext(Dispatchers.IO) { loadCoverFilms(filesDir.path) }
+                failed = false
+                if (films.isEmpty()) reel = null
+                else if (reel?.films != films) {
+                    val old = reel
+                    val id = old?.let { it.order[it.center].id } ?: prefs.getString("coverId", null)
+                    val selected = films.firstOrNull { it.id == id } ?: films.firstOrNull { !it.upcoming } ?: films.first()
+                    reel = Screening(films, selected.id, random = false).apply {
+                        playing = false
+                        visible = false
+                        back = selected.id == id && (old?.back ?: prefs.getBoolean("coverBack", false))
+                    }
+                }
+                handOffIfUnfolded()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+                reel = null
+            } finally {
+                loading = false
+            }
+        }
+    }
+
+    override fun onPause() {
+        reel?.let { current ->
+            prefs.edit {
+                putString("coverId", current.order[current.center].id)
+                putBoolean("coverBack", current.back)
+            }
+        }
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("folded", folded)
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        handOffIfUnfolded()
+    }
+
+    private fun handOffIfUnfolded() {
+        if (onFlipCover()) folded = true
+        else if (folded && !isFinishing) reel?.let { openDetail(it.order[it.center].id) }
+    }
+
+    private fun openHome() {
+        folded = false
+        startActivity(Intent(this, MainActivity::class.java).setAction(COVER_HOME)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun openDetail(id: String) {
+        val outside = onFlipCover()
+        folded = false
+        val options = if (!outside && Build.VERSION.SDK_INT >= 26)
+            ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle() else null
+        startActivity(Intent(this, MainActivity::class.java).putExtra(COVER_FILM, id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
+        if (!outside) finish()
+    }
+}

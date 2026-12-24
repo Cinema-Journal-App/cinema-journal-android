@@ -69,9 +69,10 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
     val requester = remember { FocusRequester() }
     val run = { manager.clearFocus(); submit?.invoke(); Unit }
     var active by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    val showDismiss = dismissKeyboard && active
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (showDismiss) 14.dp else 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).toolbarPill().heightIn(min = 46.dp)
+        Row(Modifier.weight(1f).toolbarPill().heightIn(min = if (dismissKeyboard) 48.dp else 46.dp)
             .padding(start = 14.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             BarSymbol.Search.Draw(Modifier.size(20.dp))
             BasicTextField(value, change, Modifier.weight(1f).focusRequester(requester).testTag(tag)
@@ -93,8 +94,11 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
                 Text("搜索")
             }
         }
-        if (dismissKeyboard && active) {
-            BarButton(BarSymbol.Close, "收起键盘", { manager.clearFocus() }, Modifier.testTag("endSearch"))
+        if (showDismiss) {
+            // 按钮就在页面取样层内，使用纸面底色，避免把自身阴影再次模糊。
+            CompositionLocalProvider(LocalContentBackdrop provides null) {
+                BarButton(BarSymbol.Close, "收起键盘", { manager.clearFocus() }, Modifier.testTag("endSearch"))
+            }
         }
     }
     if (focus) LaunchedEffect(Unit) { requester.requestFocus() }
@@ -140,7 +144,8 @@ fun Choices(label: String, all: String?, selected: String?, options: List<String
 private fun Filters(library: Library, session: SearchSession) {
     val f = session.filter
     val manager = LocalFocusManager.current
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp),
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+        .padding(horizontal = 16.dp, vertical = 4.dp).heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         Choices("年份", "全部年份", f.year?.let { "$it 年" }, library.sections.map { "${it.year} 年" }) {
             session.filter = f.copy(year = it?.substringBefore(' ')?.toIntOrNull())

@@ -149,10 +149,11 @@ class TicketTest {
         node("note").performScrollTo().performTextInput("新增草稿")
         node("complete").performScrollTo().performClick()
         assertEquals("p09", editor.id)
+        assertEquals("新增草稿", editor.before?.note)
         assertEquals("", editor.draft.note)
-        click("undoComplete")
+        node("undoComplete").performScrollTo().assertIsDisplayed().performClick()
         assertEquals("新增草稿", editor.draft.note)
-        click("complete")
+        node("complete").performScrollTo().assertIsDisplayed().performClick()
         click("save")
         waitFor { state.editing == null }
         val library = state.shelf!!.library
