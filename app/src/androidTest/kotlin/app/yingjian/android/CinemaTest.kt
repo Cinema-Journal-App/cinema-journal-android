@@ -1,0 +1,252 @@
+package app.yingjian.android
+
+import app.yingjian.core.correctCinemaLocation
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
+import org.json.JSONArray
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import app.yingjian.core.decryptText
+import org.junit.*
+import org.junit.Assert.*
+import java.io.File
+
+class CinemaTest {
+    @get:Rule val compose = createEmptyComposeRule()
+    private val test = InstrumentationRegistry.getInstrumentation()
+    private val app = test.targetContext
+    private val snapshot = File(app.filesDir, "snapshot.json")
+    private val offline = File(app.filesDir, "places.offline")
+    private val sample get() = test.context.assets.open("sample.json").bufferedReader().use { it.readText() }
+    private var scenario: ActivityScenario<MainActivity>? = null
+    private lateinit var model: JournalModel
+    private val cbd = "万达影城（CBD店）"
+
+    @Before @After fun clear() {
+        check(app.packageName == "app.yingjian.android.uitest")
+        scenario?.close()
+        snapshot.delete()
+        offline.delete()
+        File(app.noBackupFilesDir, "journal.accounts").delete()
+        for (name in listOf("journal", "automatic-places")) app.getSharedPreferences(name, 0).edit().clear().commit()
+    }
+
+    private fun launch(data: String? = null) {
+        scenario?.close()
+        if (data != null) snapshot.writeText(data)
+        scenario = ActivityScenario.launch(MainActivity::class.java).also { activity ->
+            activity.onActivity { model = ViewModelProvider(it)[JournalModel::class.java] }
+        }
+    }
+
+    private fun node(tag: String): SemanticsNodeInteraction {
+        compose.waitUntil(12000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNodeWithTag(tag)
+    }
+    private fun click(tag: String) = node(tag).performSemanticsAction(SemanticsActions.OnClick)
+    private fun text(s: String) {
+        compose.waitUntil(12000) { compose.onAllNodesWithText(s, substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+    private fun back() = compose.onNodeWithContentDescription("返回").performClick()
+    private fun locations() = JSONObject(snapshot.readText()).getJSONObject("cinemaCorrections")
+    private fun waitFor(block: () -> Boolean) = compose.waitUntil(15000, block)
+    private fun applyEdit() {
+        waitFor { compose.onAllNodes(hasTestTag("previewCinema") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        click("previewCinema"); click("commitCinema")
+        waitFor { model.state.value.venuePages.lastOrNull() == Page.Cinema && !model.state.value.busy }
+    }
+
+    @Test fun overviewKeepsCleanupAvailableWithNoDuplicates() {
+        val data = JSONObject(sample)
+        val one = data.getJSONArray("records").getJSONObject(0)
+        launch(data.put("records", JSONArray().put(one)).toString())
+        click("cinemas")
+        click("mergeList")
+        text("没有待确认的影院")
+        back()
+        click("mostVisited")
+        node("cinemaMenu").assertHasClickAction()
+    }
+
+    @Test fun chainAndCityFiltersLimitMergeChoicesToTheCurrentCity() {
+        val data = JSONObject(sample)
+        val rows = data.getJSONArray("records")
+        launch(data.put("records", JSONArray((0..2).map { rows.getJSONObject(it) })).toString())
+        click("cinemas"); click("chain-万达"); click("city-北京")
+        text("1 家影院")
+        compose.onNodeWithTag("venue-p03").assertDoesNotExist()
+        click("chain-万达")
+        text("2 家影院")
+        click("venue-p01"); click("cinemaMenu"); click("change-Combine")
+        node("mergeInto-p03").assertExists()
+        compose.onNodeWithTag("mergeInto-p02").assertDoesNotExist()
+        click("mergeInto-p03"); applyEdit()
+        val records = model.state.value.shelf!!.library.byId
+        assertEquals(rows.getJSONObject(2).getString("cinema"), records["p01"]!!.record.cinema)
+        assertEquals(rows.getJSONObject(1).getString("cinema"), records["p02"]!!.record.cinema)
+    }
+
+    @Test fun completeMissingCinemaAndCity() {
+        val data = JSONObject(sample)
+        launch(data.put("records", JSONArray().put(data.getJSONArray("records").getJSONObject(8))).toString())
+        click("cinemas"); click("venue-p09"); click("locate")
+        node("newVenueValue").performTextReplacement("月光影院")
+        applyEdit()
+        click("locate")
+        node("newVenueValue").performTextReplacement("上海")
+        applyEdit()
+        val item = model.state.value.shelf!!.library.byId.getValue("p09").record
+        assertEquals("上海", item.region)
+        assertEquals("月光影院", item.cinema)
+        back(); click("venueMap"); text("1 座城市"); text("上海")
+    }
+
+    @Test fun fourCities() {
+        val controls = JSONArray(test.context.assets.open("cinemas.json").bufferedReader().use { it.readText() })
+        val data = JSONObject(sample)
+        val rows = JSONArray()
+        for (i in 0 until controls.length()) {
+            val c = controls.getJSONObject(i)
+            rows.put(data.getJSONArray("records").getJSONObject(i).put("region", c.getString("city"))
+                .put("cinema", c.getString("name")))
+        }
+        offline.writeText("1")
+        launch(data.put("records", rows).toString())
+        click("cities")
+        text("4 座城市")
+        for (i in 0 until controls.length()) {
+            val c = controls.getJSONObject(i)
+            val city = c.getString("city")
+            node("mapList").performScrollToNode(hasTestTag("map-$city"))
+            click("map-$city")
+            click("visit-${rows.getJSONObject(i).getString("id")}"); click("locate")
+            node("latitude").performTextReplacement(c.getString("latitude"))
+            node("longitude").performTextReplacement(c.getString("longitude"))
+            node("venueAddress").performTextReplacement(city)
+            click("savePlace"); text("已校正")
+            back(); click("mapBack")
+            text("4 座城市")
+            val point = locations().getJSONObject(city + "\n" + c.getString("name")).getJSONObject("location")
+            for (key in listOf("name", "latitude", "longitude")) assertEquals(c.get(key), point.get(key))
+            assertEquals(city, point.getString("address"))
+        }
+        val store = LibraryStore(app)
+        store.load()
+        val backup = store.export(ExportKind.Backup)
+        assertEquals(4, JSONObject(backup).getInt("schema"))
+        File(app.filesDir, "android.venues.json").writeText(backup)
+        MockWebServer().use { server ->
+            server.start()
+            server.enqueue(MockResponse().setResponseCode(201))
+            server.enqueue(MockResponse().setResponseCode(404))
+            server.enqueue(MockResponse().setResponseCode(201))
+            compose.runOnIdle {
+                model.panel(Page.Sync)
+                model.forms.config = DavConfig("http://127.0.0.1:${server.port}/dav", "u", "p", "journal-test")
+                model.configure(true)
+            }
+            waitFor { model.state.value.sync.lastSuccess > 0 }
+            repeat(2) { server.takeRequest() }
+            val put = server.takeRequest()
+            assertEquals("*", put.getHeader("If-None-Match"))
+            val file = put.body.readUtf8()
+            val remote = JSONObject(decryptText(file, "journal-test"))
+            assertEquals(4, remote.getJSONObject("cinemaCorrections").length())
+            File(app.filesDir, "android.venues.enc").writeText(file)
+        }
+    }
+
+    @Test fun mergeMoveAndRenameOnlyBeijing() {
+        val data = JSONObject(sample)
+        val records = data.getJSONArray("records")
+        records.put(JSONObject(records.getJSONObject(0).toString()).put("id", "elsewhere").put("region", "上海"))
+        val original = correctCinemaLocation(data.toString(), "北京", "万达影城(CBD店)",
+            """{"name":"校正","address":"建国路","latitude":39.909,"longitude":116.475}""", 1700000000100L)
+        launch(original)
+        click("cinemas"); click("mergeList")
+        click("ignore-p01"); click("restoreMerges")
+        click("propose-p01"); click("previewCinema")
+        text("目标影院已有 8 场"); text("将修改 1 场")
+        click("commitCinema"); text("没有待确认的影院"); back()
+        click("mostVisited"); text("9 场")
+        click("cinemaMenu"); click("change-Region")
+        node("newVenueValue").performTextReplacement("天津")
+        applyEdit()
+        text("天津")
+        click("cinemaMenu"); click("change-Rename")
+        node("newVenueValue").performTextReplacement("海河影城")
+        applyEdit()
+        text("海河影城")
+        val locations = locations()
+        assertTrue(locations.getJSONObject("北京\n$cbd").isNull("location"))
+        assertEquals("建国路", locations.getJSONObject("天津\n海河影城").getJSONObject("location").getString("address"))
+        val updated = model.state.value.shelf!!.library.items.map { it.record }
+        assertEquals(9, updated.count { it.region == "天津" && it.cinema == "海河影城" })
+        assertEquals(cbd, updated.first { it.id == "elsewhere" }.cinema)
+    }
+
+    @Test fun cityPinsSheetAndScopedHistory() {
+        launch(sample)
+        click("cities")
+        text("8 座城市"); text("35 场")
+        click("fullMap")
+        compose.onNodeWithTag("mapPanel").assertDoesNotExist()
+        click("fullMap"); click("mapPanel"); click("mapPanel"); click("mapPanel")
+        // 将北京拖向状态栏，仍应能在工具按钮下方直接点按。
+        val pin = node("pin-北京").fetchSemanticsNode().boundsInRoot
+        val toolbar = node("mapBack").fetchSemanticsNode().boundsInRoot
+        node("mapCanvas").performTouchInput {
+            val start = Offset(width * .67f, height * .56f)
+            swipe(start, start + Offset(center.x - pin.center.x, toolbar.center.y / 2 - pin.center.y), 450)
+        }
+        val moved = node("pin-北京").fetchSemanticsNode().boundsInRoot
+        assertTrue(moved.top >= toolbar.bottom && moved.top < pin.top)
+        node("pin-北京").performTouchInput { click(center) }
+        text("自动匹配"); text("需要确认位置")
+        click("pin-北京\n$cbd")
+        text("建国路")
+        click("visit-p01")
+        text("8 场"); click("result-p01")
+        node("pageNumber").assertTextEquals("1 / 8")
+        back(); back(); click("mapBack")
+        text("8 座城市")
+        assertEquals(0, locations().length())
+        launch()
+        click("cities"); click("map-北京"); text("自动匹配")
+        assertEquals("北京 建国路", model.locator.cached("北京\n$cbd")!!.address)
+    }
+
+    @Test fun manualLocationWhileOfflineAndResetAfterRestart() {
+        offline.writeText("1")
+        launch(sample)
+        click("cities"); click("map-北京"); text("地点服务暂不可用")
+        click("visit-p01"); click("locate")
+        text("地点服务暂不可用")
+        node("mapCanvas").performTouchInput { click(center) }
+        node("gcj")
+        for (field in listOf("latitude", "longitude")) {
+            val value = node(field).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text
+            assertTrue(value.substringAfter('.').length <= 7)
+        }
+        node("latitude").performTextReplacement("39.91")
+        node("longitude").performTextReplacement("116.47")
+        node("gcj").performScrollTo().performSemanticsAction(SemanticsActions.OnClick); text("将保存")
+        click("savePlace"); text("已校正")
+        val saved = locations().getJSONObject("北京\n$cbd")
+        val wgs = CinemaPoint(39.91, 116.47).fromGCJ()
+        assertEquals(wgs.longitude, saved.getJSONObject("location").getDouble("longitude"), 1e-8)
+        launch()
+        click("cinemas"); click("mostVisited"); text("已校正")
+        click("locate"); click("resetPlace"); click("confirmReset")
+        text("查看或校正影院位置")
+        val reset = locations().getJSONObject("北京\n$cbd")
+        assertTrue(reset.isNull("location"))
+        assertTrue(reset.getLong("updatedAt") > saved.getLong("updatedAt"))
+    }
+}

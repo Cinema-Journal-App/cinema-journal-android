@@ -1,0 +1,183 @@
+package app.yingjian.android
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// 24 × 24 的光学边界，所有路径在首次使用时解析一次，首帧就能画出按钮。
+internal enum class BarSymbol(outline: String, solid: String = "", weight: Float = 1.8f) {
+    Back("M15.7 3.8 7.5 12l8.2 8.2", weight = 2.4f),
+    Close("M5.3 5.3 18.7 18.7M18.7 5.3 5.3 18.7", weight = 2.2f),
+    Search("M17.1 9.9a7.3 7.3 0 1 1-14.6 0 7.3 7.3 0 1 1 14.6 0M15.1 15.2l6.3 6.3", weight = 2f),
+    More("", (0..2).joinToString(" ") { "M${2.7f + it * 7.5f} 12a1.8 1.8 0 1 0 3.6 0 1.8 1.8 0 1 0-3.6 0Z" }),
+    Stats("M3.6 12h1.8q1.2 0 1.2 1.2v6.6Q6.6 21 5.4 21H3.6q-1.2 0-1.2-1.2v-6.6Q2.4 12 3.6 12Z " +
+        "M11.1 7.5h1.8q1.2 0 1.2 1.2v11.1q0 1.2-1.2 1.2h-1.8q-1.2 0-1.2-1.2V8.7q0-1.2 1.2-1.2Z " +
+        "M18.6 3h1.8q1.2 0 1.2 1.2v15.6q0 1.2-1.2 1.2h-1.8q-1.2 0-1.2-1.2V4.2Q17.4 3 18.6 3Z", weight = 1.65f),
+    Sync("M4.1 9.2A8.6 8.6 0 0 1 20 8.6M19.9 14.8A8.6 8.6 0 0 1 4 15.4",
+        "M21.2 4.6q.8-.7.8.4v5.2q0 .8-.8.8h-5.3q-1 0-.3-.8ZM2.8 19.4q-.8.7-.8-.4v-5.2q0-.8.8-.8h5.3q1 0 .3.8Z"),
+    Sort("M2.4 7.5 7 2.8l4.6 4.7M7 3v18M12.4 16.5l4.6 4.7 4.6-4.7M17 21V3"),
+    Grid((0..8).joinToString(" ") {
+        "M${3.3f + it % 3 * 7.4f} ${2.2f + it / 3 * 7.4f}h2.6q1.1 0 1.1 1.1v2.6" +
+            "q0 1.1-1.1 1.1h-2.6q-1.1 0-1.1-1.1v-2.6q0-1.1 1.1-1.1Z"
+    }, weight = 1.45f),
+    Ticket("M4 5H20q2 0 2 2v2.4a2.6 2.6 0 0 0 0 5.2V17q0 2-2 2H4q-2 0-2-2v-2.4a2.6 2.6 0 0 0 0-5.2V7q0-2 2-2ZM8 5v2M8 11v2M8 17v2"),
+    Play("M5 4.3h14q3.3 0 3.3 3.3v8.8q0 3.3-3.3 3.3H5q-3.3 0-3.3-3.3V7.6q0-3.3 3.3-3.3Z",
+        "M9.6 8.9q0-1.1 1-.5l5.1 3.1q.9.5 0 1l-5.1 3.1q-1 .6-1-.5Z"),
+    Share("M7.6 8.7h-1Q4 8.7 4 11.3v7.4q0 2.7 2.7 2.7h10.6q2.7 0 2.7-2.7v-7.4q0-2.6-2.6-2.6h-1M12 14V2M8 6l4-4 4 4"),
+    Edit("M4.3 15.9 17.4 2.8q1-1 2 0l1.8 1.8q1 1 0 2L8.1 19.7l-5.8 2Z M15.3 4.9l3.8 3.8M4.3 15.9l3.8 3.8"),
+    Expand("M3.5 10V3.5H10M4 4l6.3 6.3M14 20.5h6.5V14M20 20l-6.3-6.3"),
+    Collapse("M10 3.5V10H3.5M4 4l5.5 5.5M14 20.5V14h6.5M20 20l-5.5-5.5"),
+    Fit("M3 9V5q0-2 2-2h4M15 3h4q2 0 2 2v4M21 15v4q0 2-2 2h-4M9 21H5q-2 0-2-2v-4M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
+    Calendar("M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M7 2v5M17 2v5M7 14h1M12 14h1M7 17.5h1");
+
+    private val line by lazy { outline.takeIf { it.isNotEmpty() }?.let { PathParser().parsePathString(it).toPath() } }
+    private val fill by lazy { solid.takeIf { it.isNotEmpty() }?.let { PathParser().parsePathString(it).toPath() } }
+    private val stroke = Stroke(weight, cap = StrokeCap.Round, join = StrokeJoin.Round)
+
+    @Composable
+    fun Draw(modifier: Modifier = Modifier, tint: Color = colors.ink) {
+        Canvas(modifier.size(24.dp)) {
+            scale(size.minDimension / 24f, pivot = Offset.Zero) {
+                line?.let { drawPath(it, tint, style = stroke) }
+                fill?.let { drawPath(it, tint) }
+            }
+        }
+    }
+}
+
+// 普通切页只有栈顶的工具栏，点击区域和图标都留在窗口坐标系。
+// 手势预览和独立窗口在页面内绘制，随整页一起移动。
+internal class BarSlot {
+    var content by mutableStateOf<(@Composable () -> Unit)?>(null)
+}
+internal val LocalBarSlot = compositionLocalOf<BarSlot?> { null }
+private val LocalBarInput = compositionLocalOf<Modifier> { Modifier }
+internal val barHeight = 60.dp
+
+@Composable
+internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalModel) {
+    // NavDisplay 在下一帧才组合新页面。旧栏留到新栏可画的同一帧，事件仍按当前栈顶分发。
+    var shown by remember { mutableStateOf(active) }
+    val owner = if (active == Page.Screening || bars.getValue(active).content != null) active else shown
+    SideEffect { shown = owner }
+    val draw = bars.getValue(owner).content ?: return
+    key(owner) {
+        Box(Modifier.fillMaxWidth().windowInsetsPadding(
+            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+        )) {
+            // 只拦截失去焦点的页面按钮，按钮之间仍可起手滚动和下拉刷新。
+            CompositionLocalProvider(LocalBarInput provides Modifier.pageInput(owner, model)) {
+                draw()
+            }
+        }
+    }
+}
+
+@Composable
+internal fun JournalBar(
+    modifier: Modifier = Modifier, title: String = "", content: @Composable BoxScope.() -> Unit
+) {
+    val slot = LocalBarSlot.current
+    val source = if (slot == null) null else LocalContentBackdrop.current
+    val draw: @Composable () -> Unit = {
+        CompositionLocalProvider(LocalContentBackdrop provides source) {
+            Box(modifier.fillMaxWidth().height(barHeight).padding(horizontal = 14.dp)) {
+                if (title.isNotEmpty()) {
+                    Text(title, Modifier.align(Alignment.Center).padding(horizontal = 68.dp),
+                        color = colors.ink, fontWeight = FontWeight.SemiBold, fontSize = 17.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                content()
+            }
+        }
+    }
+    if (slot == null) {
+        draw()
+    } else {
+        Spacer(Modifier.fillMaxWidth().height(barHeight))
+        val latest by rememberUpdatedState(draw)
+        DisposableEffect(slot) {
+            slot.content = { latest() }
+            onDispose { slot.content = null }
+        }
+    }
+}
+
+private fun Modifier.barSurface(kind: FrostKind) =
+    shadow(4.dp, CircleShape, clip = false).frostedSurface(kind, CircleShape)
+
+@Composable
+private fun Modifier.barClick(
+    onClick: () -> Unit, enabled: Boolean = true, longLabel: String? = null, onLongClick: (() -> Unit)? = null
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val down = interaction.collectIsPressedAsState()
+    val focused = interaction.collectIsFocusedAsState()
+    val ink = colors.ink.copy(.10f)
+    return then(LocalBarInput.current).drawWithContent {
+        drawContent()
+        if (down.value || focused.value) drawRoundRect(ink, cornerRadius = CornerRadius(size.height / 2))
+    }.combinedClickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
+        onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick)
+}
+
+@Composable
+internal fun BarGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+    Box(modifier) {
+        Spacer(Modifier.matchParentSize().padding(2.dp).barSurface(FrostKind.Toolbar))
+        Row(Modifier.height(48.dp),
+            verticalAlignment = Alignment.CenterVertically, content = content)
+    }
+}
+
+@Composable
+internal fun BarButton(
+    symbol: BarSymbol, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    grouped: Boolean = false, kind: FrostKind = FrostKind.Toolbar,
+    tint: Color = if (kind == FrostKind.DarkStage) Color.White else colors.ink,
+    longLabel: String? = null, onLongClick: (() -> Unit)? = null, badge: Boolean = false
+) {
+    Box(modifier.size(48.dp).semantics { contentDescription = label }
+        .barClick(onClick, longLabel = longLabel, onLongClick = onLongClick),
+        contentAlignment = Alignment.Center) {
+        if (!grouped) Spacer(Modifier.size(44.dp).barSurface(kind))
+        symbol.Draw(tint = tint)
+        if (badge) Box(Modifier.offset(11.dp, (-10).dp).size(6.dp).background(colors.accent, CircleShape))
+    }
+}
+
+@Composable
+fun BarAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(modifier.height(48.dp).widthIn(min = 64.dp).barClick(onClick, enabled), contentAlignment = Alignment.Center) {
+        Spacer(Modifier.matchParentSize().padding(2.dp).barSurface(FrostKind.Toolbar))
+        Text(label, Modifier.padding(horizontal = 16.dp), maxLines = 1,
+            color = if (enabled) colors.accent else colors.muted.copy(alpha = .55f),
+            fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+    }
+}

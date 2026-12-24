@@ -1,0 +1,147 @@
+{
+  "url": "https://beetya.ng/movie/privacy-android",
+  "contact": "https://github.com/Cinema-Journal-App/cinema-journal-web/issues",
+  "mlKit": "https://developers.google.com/ml-kit/android-data-disclosure",
+  "zh": {
+    "title": "隐私政策",
+    "date": "2026 年 12 月 23 日生效",
+    "summary": "影见的片库保存在你的设备上。记录观影无需注册，可以离线使用。只有你同意发送这张票，云端识票服务才会收到它。",
+    "scope": "适用于影见 Android 版 0.2.1 起。开发者 BeetMan 不运营片库服务器，不出售个人数据，也不在应用内投放广告。",
+    "web": "在浏览器中查看",
+    "contact": "前往 GitHub Issues",
+    "mlKit": "查看 Google 的 ML Kit 数据说明",
+    "sections": [
+      {
+        "heading": "本机片库与凭据",
+        "paragraphs": [
+          "影见在应用私有空间保存你填写或导入的片名、日期、影院、影厅、座位、票价、备注等记录，以及海报匹配、影院校正、识票别名和偏好，用来展示片库、检索和统计。",
+          "WebDAV 登录凭据、同步口令和服务密钥由 Android Keystore 和 Tink 加密保存。片库和票根图片以普通文件保存在应用私有空间，请使用设备锁保护它们。"
+        ]
+      },
+      {
+        "heading": "票根图片与本机识别",
+        "paragraphs": [
+          "拍照时才会申请相机权限。你可以用系统选择器选图、主动粘贴剪贴板图片，或从其他应用分享图片到影见。影见不要求读取整个相册。等候处理的图片暂存在本机缓存。",
+          "默认使用 Google ML Kit 在设备上识别文字和条码。票面图片和识别出的文字不会因本机识别发送给 Google。为诊断和使用分析，ML Kit 会收集设备型号、系统和应用版本、安装实例标识、图片格式与尺寸、输入输出大小、功能事件、耗时和错误码等信息。",
+          "保存记录时默认在本机留一份票根图片。核对时可关闭留档，之后也可以在编辑页移除。留档图片不参与 WebDAV 同步和文件备份。"
+        ]
+      },
+      {
+        "heading": "云端识票由你选择",
+        "paragraphs": [
+          "在「设置 → 识别方式」选择云端 AI 后，每次发送前，影见都会显示接收方。你可以只在本机识别。对从其他应用分享的票根也一样。",
+          "同意发送后，所选服务会收到用于识票的图片副本、票面文字、当天日期、模型名称与请求指令，以及用于验证身份的 API Key。接收方为你选择的 DeepSeek、Kimi、通义、火山方舟、Gemini、OpenAI 或自定义服务。用历史记录和别名核对结果在本机完成。",
+          "影见会遮住检测到的条码和二维码，处理出错时只在本机识别。漏检的票码、订单号、姓名或电话仍可能出现在图片或文字中。敏感票根请选「仅本机识别」。检查识票 Key 会联系相应服务查询模型，不发送票根。"
+        ]
+      },
+      {
+        "heading": "可选的 WebDAV 同步",
+        "paragraphs": [
+          "配置后，影见用你提供的用户名和密码直接登录指定服务器。手动同步时，或开启自动同步后在启动、回到前台和记录变动时，影见会交换加密片库。服务器能看到账号、文件路径、大小和请求时间。",
+          "记录、删除标记、海报匹配和影院校正在设备上使用 PBKDF2-HMAC-SHA256 和 AES-256-GCM 加密。同步口令只用于本机加解密。WebDAV 登录密码和识票 Key 不写入同步文件。",
+          "TMDB 和 OMDb 的 Key 仅在开启密钥同步时加入加密片库。关闭开关会保留服务器已有的密钥。要同步清除，请在开关开启时清空对应 Key、保存并完成同步。"
+        ]
+      },
+      {
+        "heading": "海报、评分与地图",
+        "paragraphs": [
+          "配置 TMDB Key 后，影见可自动用片名和年份匹配海报，并用影片编号查询资料。配置 OMDb Key 后可用 IMDb 编号查评分。查询与密钥检查会把相应 Key 发送给对应服务。已匹配的海报会按图片路径从 TMDB 加载，包括从备份恢复的海报。",
+          "城市总览使用本地底图。打开城市或校正影院时，Photon（Komoot）可收到城市、影院名、搜索词和用于限定搜索范围的坐标。街道图向 OpenStreetMap 请求可见区域的地图瓦片。这些请求可能反映你查看的地点。影见不申请设备定位权限。",
+          "影见通过 HTTPS 访问外部服务，设备本机的回环地址也支持 HTTP。网络和 Wi-Fi 状态权限供组件判断连接情况。在线服务可看到 IP 地址等请求信息。打开豆瓣、IMDb 等外部链接时，浏览器或对应应用会收到搜索词或影片编号。"
+        ]
+      },
+      {
+        "heading": "备份、导入与分享",
+        "paragraphs": [
+          "导出的 JSON、CSV 和完整备份均未加密。完整备份还含海报匹配、删除标记、影院校正、偏好、识票配置以及已填写的明文 TMDB 和 OMDb Key。它不含 WebDAV 密码、同步口令、识票 Key 或留档图片。请只保存到可信位置。",
+          "只导入可信文件。恢复的设置和密钥可能触发影片查询，记录和已开启同步的密钥可能在下次同步时发送到你的网盘。保存或分享票根、年报时，你选择的位置或应用可获得图片。分享前请检查座位、价格与备注等内容。"
+        ]
+      },
+      {
+        "heading": "保留与删除",
+        "paragraphs": [
+          "你可以编辑或删除记录和留档图片。为避免已删除的记录再次出现，片库会保留记录编号和删除时间。删除记录后，缓存、别名和已保存的影院位置可能仍在本机。",
+          "清除系统设置中的应用缓存可移除临时文件。清除应用存储空间或卸载会删除本机片库、凭据和留档图片。操作前请保留需要的内容，特别是备份不含的票根图片。",
+          "清除本机数据不会删除网盘快照、其他设备副本、导出文件或已经分享的图片。如需彻底清除，请停用各端同步，分别删除这些副本。第三方服务的保存期限与删除方式遵循各自政策，请向相应服务申请删除。"
+        ]
+      },
+      {
+        "heading": "政策更新与联系",
+        "paragraphs": [
+          "数据处理方式发生变化时，我们会更新本页和生效日期。通过下方 GitHub Issues 联系开发者时，请注明「影见 Android」。问题区公开可见，请勿上传票根、备份、个人信息、网盘地址、口令或密钥。"
+        ]
+      }
+    ]
+  },
+  "en": {
+    "title": "Privacy Policy",
+    "date": "Effective December 23, 2026",
+    "summary": "Your journal stays on your device. You can log movies offline without an account. A cloud reader receives a ticket only when you approve sending that ticket.",
+    "scope": "This policy covers Cinema Journal (影见) for Android from version 0.2.1. The developer, BeetMan, runs no journal server, does not sell personal data and shows no in-app ads.",
+    "web": "Read in your browser",
+    "contact": "Contact us on GitHub Issues",
+    "mlKit": "Read Google’s ML Kit data disclosures",
+    "sections": [
+      {
+        "heading": "Your journal and credentials",
+        "paragraphs": [
+          "The app keeps entries you add or import in its private storage. These include titles, dates, cinemas, screens, seats, prices and notes. Poster matches, cinema corrections, ticket aliases and preferences help display, search and summarize your journal.",
+          "Android Keystore and Tink protect saved WebDAV credentials, your sync passphrase and service keys with encryption. The journal and ticket images are ordinary files in private app storage. Protect them with a device lock."
+        ]
+      },
+      {
+        "heading": "Ticket images and on-device recognition",
+        "paragraphs": [
+          "The app requests camera access when you take a photo. You can select an image with the system picker, paste an image or share one from another app. The app does not request access to your entire photo library. Images awaiting processing are cached locally.",
+          "Google ML Kit reads text and barcodes on your device by default. On-device recognition does not send ticket images or recognized text to Google. For diagnostics and usage analytics, ML Kit collects details such as device model, OS and app versions, a per-installation identifier, image format and resolution, input and output sizes, feature events, processing time and error codes.",
+          "Saving an entry keeps a local copy of the ticket image by default. You can turn this off during review or remove the image later by editing the entry. WebDAV sync and backup files exclude these images."
+        ]
+      },
+      {
+        "heading": "Optional cloud recognition",
+        "paragraphs": [
+          "If you select cloud recognition in Settings, the app names the recipient before each upload. You can choose on-device recognition instead. This also applies to tickets shared from other apps.",
+          "With your approval, your provider receives a copy of the image, ticket text, today’s date, the model name and instructions to read your ticket, plus your API key for authentication. You choose DeepSeek, Kimi, Qwen, Volcengine Ark, Gemini, OpenAI or a custom service. Matching results against your history and aliases happens on your device.",
+          "The app masks detected barcodes and QR codes. If masking fails, recognition stays local. Missed codes, order numbers, names and phone numbers may remain visible in the image or text. Choose on-device recognition for sensitive tickets. Checking a reader key requests a model list from your provider without sending a ticket."
+        ]
+      },
+      {
+        "heading": "Optional WebDAV sync",
+        "paragraphs": [
+          "The app uses your username and password to connect directly to your server. It exchanges an encrypted journal when you sync manually or, with automatic sync enabled, on launch, on return to the foreground and after changes. The server sees the account, file path, size and request times.",
+          "The app uses PBKDF2-HMAC-SHA256 and AES-256-GCM on your device to protect records, deletion markers, poster matches and cinema corrections. Your passphrase stays on your device. The sync file excludes your WebDAV password and cloud reader keys.",
+          "TMDB and OMDb keys are included in the encrypted journal only if you enable key sync. Turning it off leaves existing keys on the server. To sync a removal, clear the key with key sync enabled, save and complete a sync."
+        ]
+      },
+      {
+        "heading": "Posters, ratings and maps",
+        "paragraphs": [
+          "With a TMDB key, the app can automatically search by movie title and year and request details by movie ID. With an OMDb key it can request ratings by IMDb ID. Lookups and key checks send the relevant key to that provider. Matched posters, including those restored from backups, load from TMDB by image path.",
+          "The city overview uses a local map. When you open a city or correct a cinema, Photon (Komoot) may receive city and cinema names, search terms and coordinates to narrow the search. Street maps request tiles for the visible area from OpenStreetMap. These requests may reveal the places you view. The app does not request device location permission.",
+          "The app connects to external services over HTTPS. Local loopback addresses also support HTTP. Components use network and Wi-Fi state permissions to check connectivity. Online services can see request information such as your IP address. When you follow links to sites such as Douban or IMDb, your browser or the other app receives the search term or movie ID."
+        ]
+      },
+      {
+        "heading": "Backups, imports and sharing",
+        "paragraphs": [
+          "JSON, CSV and full backups are unencrypted. Full backups also include poster matches, deletion markers, cinema corrections, preferences, reader settings and any saved TMDB and OMDb keys in plain text. They exclude your WebDAV password, sync passphrase, reader keys and archived images. Save files in a trusted location.",
+          "Only import files you trust. Restoring settings and keys can trigger movie lookups. The next sync may send records and keys enabled for sync to your server. When you save or share a ticket or a year in review, your chosen destination receives the image. Check details like seats, prices and notes before sharing."
+        ]
+      },
+      {
+        "heading": "Retention and deletion",
+        "paragraphs": [
+          "You can edit or remove entries and archived images. To keep deleted records from reappearing, the journal retains record IDs and deletion times. Cached files, aliases and saved cinema locations may remain on the device after an entry is deleted.",
+          "Clear the app cache in Android settings to remove temporary files. Clearing app storage or uninstalling removes the local journal, credentials and ticket images. Save anything you wish to keep first, especially ticket images excluded from backups.",
+          "Clearing local data leaves server snapshots, copies on other devices, exports and shared images intact. To remove those, turn off sync on all devices and delete each copy separately. Providers apply their own retention and deletion policies. Contact them directly to request deletion."
+        ]
+      },
+      {
+        "heading": "Updates and contact",
+        "paragraphs": [
+          "We update this page and its effective date when our data practices change. To contact the developer, mention Cinema Journal for Android in the GitHub Issues link below. Issues are public. Never post tickets, backups, personal information, server addresses, passwords or keys."
+        ]
+      }
+    ]
+  }
+}

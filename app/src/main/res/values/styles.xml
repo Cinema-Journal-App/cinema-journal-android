@@ -1,0 +1,17 @@
+<resources>
+    <style name="Theme.Yingjian" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#F3EEE5</item>
+        <item name="android:colorAccent">#B45309</item>
+    </style>
+    <style name="YingjianDateLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#B45309</item>
+    </style>
+    <style name="YingjianDateDark" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#F59E0B</item>
+    </style>
+    <style name="JournalPanelMotion">
+        <item name="android:windowEnterAnimation">@anim/panel_in</item>
+        <item name="android:windowExitAnimation">@anim/panel_out</item>
+    </style>
+</resources>

@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Yingjian" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#0D0C0B</item>
+        <item name="android:colorAccent">#F59E0B</item>
+    </style>
+</resources>

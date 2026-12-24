@@ -1,0 +1,431 @@
+package app.yingjian.android
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
+import androidx.compose.material3.pulltorefresh.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.*
+import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
+
+@Composable
+private fun Masthead(library: Library, wide: Boolean, model: JournalModel) {
+    val pad = Modifier.fillMaxWidth().padding(horizontal = if (wide) 24.dp else 20.dp)
+        .padding(top = 7.dp, bottom = 12.dp)
+    if (wide) {
+        Row(pad, horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Wordmark()
+            Counts(library, Modifier.width(300.dp), model)
+        }
+    } else {
+        Column(pad, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Wordmark()
+            Counts(library, Modifier.fillMaxWidth(), model)
+        }
+    }
+}
+
+@Composable
+private fun Counts(library: Library, modifier: Modifier, model: JournalModel) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((count,label) in listOf(library.items.size to "部电影", library.cinemaCount to "家影院", library.regionCount to "座城市")) {
+            val action = when (label) {
+                "部电影" -> Modifier.testTag("titles").clickable(onClickLabel = "片名纠错", onClick = model::titles)
+                "家影院" -> Modifier.testTag("cinemas").clickable(onClickLabel = "影院总览") { model.venues(Page.Cinemas) }
+                else -> Modifier.testTag("cities").clickable(onClickLabel = "观影地图") { model.venues(Page.Map) }
+            }
+            Column(Modifier.weight(1f).then(action).semantics(mergeDescendants = true) { contentDescription = "$count$label" }) {
+                Text(count.toString(), color = colors.ink, autoSize = TextAutoSize.StepBased(18.sp, 30.sp),
+                    maxLines = 1, lineHeight = 35.sp, fontFamily = serif)
+                Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(label, color = colors.muted, fontSize = 11.sp, lineHeight = 15.sp)
+                    Chevron(colors.accent, Modifier.size(8.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncAction(status: SyncStatus, model: JournalModel) {
+    val label = when {
+        !status.configured -> "设置同步"
+        status.running -> "正在同步"
+        status.error != null -> "同步未完成，查看原因"
+        status.pending -> "本机更改待同步"
+        else -> "立即同步"
+    }
+    val pulse = if (status.running && !LocalReducedMotion.current) {
+        val opacity by rememberInfiniteTransition(label = "同步").animateFloat(.45f, 1f,
+            infiniteRepeatable(tween(620), RepeatMode.Reverse), label = "同步亮度")
+        Modifier.graphicsLayer { alpha = opacity }
+    } else Modifier
+    BarButton(BarSymbol.Sync, label, {
+        if (!status.configured || status.error != null || status.running) model.panel(Page.Sync)
+        else model.syncNow()
+    }, pulse.testTag("homeSync"), grouped = true,
+        tint = if (status.error != null) colors.accent else colors.ink,
+        longLabel = "查看同步状态和设置", onLongClick = { model.panel(Page.Sync) },
+        badge = status.pending || status.error != null)
+}
+
+@Composable
+private fun AppearancePicker(current: Appearance, choose: (Appearance) -> Unit) {
+    if (LocalDensity.current.fontScale > 1.2f) {
+        for (theme in Appearance.entries) {
+            DropdownMenuItem(text = { Text(theme.caption) }, onClick = { choose(theme) },
+                trailingIcon = { if (theme == current) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
+        }
+        return
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp)
+        .selectableGroup().background(colors.ink.copy(.09f), CircleShape).padding(3.dp)) {
+        for (theme in Appearance.entries) {
+            val selected = theme == current
+            Box(Modifier.weight(if (theme == Appearance.System) 1.45f else 1f)
+                .heightIn(min = 42.dp).clip(CircleShape)
+                .background(if (selected) colors.surface else Color.Transparent)
+                .selectable(selected, role = Role.RadioButton) { choose(theme) },
+                contentAlignment = Alignment.Center) {
+                Text(theme.caption, fontSize = 13.sp, maxLines = 1,
+                    color = if (selected) colors.accent else colors.ink,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopControls(
+    model: JournalModel, library: Library, sync: SyncStatus, appearance: Appearance, ticketLayout: Boolean,
+    showTitle: Boolean, jumpTo: (Int) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val filled = library.items.isNotEmpty()
+    JournalBar {
+        if (filled) {
+            BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"))
+        }
+        if (showTitle && LocalWindowInfo.current.containerSize.width >= with(LocalDensity.current) { (352.dp + 112.dp * fontScale).toPx() }) {
+            Box(Modifier.align(Alignment.Center)) { Wordmark(true) }
+        }
+        BarGroup(Modifier.align(Alignment.CenterEnd)) {
+            if (filled) BarButton(BarSymbol.Search, "搜索与筛选", model::find, Modifier.testTag("search"), grouped = true)
+            SyncAction(sync, model)
+            Box {
+                BarButton(BarSymbol.More, "更多", { expanded = true }, Modifier.testTag("more"), grouped = true)
+                JournalMenu(expanded, { expanded = false }, Modifier.widthIn(min = 228.dp)) {
+                    var years by remember { mutableStateOf(false) }
+                    if (years) {
+                        DropdownMenuItem({ Text("返回") }, { years = false },
+                            leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp)) })
+                        DropdownMenuItem({ Text("回到顶部") }, { expanded = false; jumpTo(0) })
+                        for (section in library.sections) {
+                            DropdownMenuItem({ Text("${section.year} 年   ·   ${section.count} 部", fontSize = 14.sp) },
+                                { expanded = false; jumpTo(section.year) })
+                        }
+                        return@JournalMenu
+                    }
+                    if (filled) {
+                        for (tickets in listOf(false, true)) {
+                            val selected = tickets == ticketLayout
+                            val name = if (tickets) "票根卡片" else "海报墙"
+                            DropdownMenuItem({ Text(name) }, {
+                                expanded = false
+                                if (!selected) model.toggleLayout()
+                            }, Modifier.testTag(if (tickets) "layout-tickets" else "layout-wall")
+                                .semantics { this.selected = selected },
+                                leadingIcon = { (if (tickets) BarSymbol.Ticket else BarSymbol.Grid).Draw(Modifier.size(20.dp)) },
+                                trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
+                        }
+                        DropdownMenuItem({ Text("跳转年份") }, { years = true },
+                            Modifier.testTag("jumpYear"), leadingIcon = { BarSymbol.Calendar.Draw(Modifier.size(20.dp)) },
+                            trailingIcon = { Chevron(colors.muted, Modifier.size(10.dp)) })
+                        HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                        DropdownMenuItem(text = { Text("放映全部") }, modifier = Modifier.testTag("playAll"),
+                            leadingIcon = { BarSymbol.Play.Draw(Modifier.size(20.dp)) },
+                            onClick = { expanded = false; model.play() })
+                        DropdownMenuItem(text = { Text("随机放映") }, modifier = Modifier.testTag("playRandom"),
+                            leadingIcon = { ShuffleGlyph(Modifier.size(20.dp), colors.ink) },
+                            onClick = { expanded = false; model.play(random = true) })
+                        DropdownMenuItem(text = { Text("观影统计") }, leadingIcon = { BarSymbol.Stats.Draw(Modifier.size(20.dp)) },
+                            onClick = { expanded = false; model.stats() })
+                        HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                    }
+                    DropdownMenuItem(text = { Text("设置") }, modifier = Modifier.testTag("settings"),
+                        leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(21.dp), tint = colors.ink) },
+                        onClick = { expanded = false; model.panel(Page.Settings) })
+                    AppearancePicker(appearance) { expanded = false; model.changeTheme(it) }
+                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                    DropdownMenuItem(text = { Text("新增记录") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = colors.ink) },
+                        onClick = { expanded = false; model.edit() })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddRecordButton(onClick: () -> Unit, shortcuts: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val down by interaction.collectIsPressedAsState()
+    val reduced = LocalReducedMotion.current
+    val press by animateFloatAsState(if (down) 1f else 0f,
+        if (reduced) snap() else tween(180), label = "新增按压")
+    val dark = colors.dark
+    val gradient = remember(dark) {
+        Brush.linearGradient(if (dark) listOf(Color(0xFFFBBF24), Color(0xFFD97706))
+            else listOf(Color(0xFFC8610B), Color(0xFF9A4407)))
+    }
+    val haptic = LocalHapticFeedback.current
+    val ink = if (dark) Color.Black.copy(.88f) else Color.White
+    Box(Modifier.size(56.dp).testTag("add").semantics { contentDescription = "新增记录" }
+        .combinedClickable(interactionSource = interaction, indication = null, role = Role.Button,
+            onClick = { haptic.performHapticFeedback(HapticFeedbackType.Confirm); onClick() },
+            onLongClickLabel = "识票快捷菜单", onLongClick = shortcuts)) {
+        Canvas(Modifier.fillMaxSize().graphicsLayer {
+            scaleX = if (reduced) 1f else 1f - press * .09f
+            scaleY = scaleX
+        }.dropShadow(CircleShape, DropShadow(14.dp, colors.accent.copy(if (dark) .38f else .32f), offset = DpOffset(0.dp, 7.dp)))
+            .dropShadow(CircleShape, DropShadow(6.dp, Color.Black.copy(.18f), offset = DpOffset(0.dp, 3.dp)))
+            .background(gradient, CircleShape)
+            .border(1.dp, Color.White.copy(if (dark) .28f else .22f), CircleShape)) {
+            val arm = 11.dp.toPx()
+            val width = 2.8.dp.toPx()
+            drawLine(ink, center - Offset(arm, 0f), center + Offset(arm, 0f), width, StrokeCap.Round)
+            drawLine(ink, center - Offset(0f, arm), center + Offset(0f, arm), width, StrokeCap.Round)
+            if (press > 0f) drawCircle(Color.Black.copy(.04f * press))
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        val muted = colors.muted
+        Canvas(Modifier.size(55.dp)) {
+            val u = size.width / 24f
+            for (n in 0..1) drawLine(muted, Offset((4+n)*u,(3-n*2.4f)*u), Offset((20-n)*u,(3-n*2.4f)*u), 1.4f*u, StrokeCap.Round)
+            drawRoundRect(muted, Offset(u,u*6), Size(22*u,16*u), CornerRadius(2*u),style = Stroke(1.7f*u))
+            for (x in listOf(5,19)) drawLine(muted,Offset(x*u,6*u), Offset(x*u,22*u),1.5f*u)
+            for (y in listOf(10,14,18)) {
+                drawLine(muted,Offset(u,y*u), Offset((if(y==14)23 else 5)*u,y*u),1.35f*u)
+                drawLine(muted,Offset(19*u,y*u), Offset(23*u,y*u),1.35f*u)
+            }
+        }
+        Spacer(Modifier.height(19.dp))
+        Text("还没有观影记录", fontWeight = FontWeight.Bold, fontSize = 22.sp, color = colors.ink)
+        Spacer(Modifier.height(7.dp))
+        Text("记下第一场电影，或设置同步，取回其他设备上的记录", textAlign = TextAlign.Center, fontSize = 14.sp, color = colors.muted)
+        Spacer(Modifier.height(18.dp))
+        Button({ model.edit() }, Modifier.testTag("add")) { Text("新增记录", fontSize = 16.sp) }
+        TextButton({ model.panel(Page.Sync) }, Modifier.testTag("emptySync")) {
+            Text(if (configured) "同步设置" else "设置同步", color = colors.accent)
+        }
+        Spacer(Modifier.height(68.dp))
+    }
+}
+
+@Composable
+private fun YearHeading(section: YearBlock, wide: Boolean, model: JournalModel, feed: HomeFeed, jump: (Int) -> Unit) {
+    val months = remember(feed, section.year) { feed.marks.filter { it.year == section.year } }
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = if (wide) 24.dp else 20.dp).padding(top = 31.dp, bottom = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                Row(Modifier.testTag("months-${section.year}")
+                    .clickable(enabled = months.isNotEmpty(), onClickLabel = "跳转月份") { open = true }
+                    .semantics { heading(); contentDescription = "${section.year}年，跳转月份" },
+                    verticalAlignment = Alignment.CenterVertically) {
+                    val yearSize = with(LocalDensity.current) { 52.dp.toSp().value.coerceAtMost(47f).sp }
+                    Text(section.year.toString(), fontFamily = serif, fontSize = yearSize, color = colors.ink, maxLines = 1)
+                    if (months.isNotEmpty()) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp), colors.muted)
+                }
+                JournalMenu(open, { open = false }, Modifier.heightIn(max = 410.dp)) {
+                    months.forEach { mark ->
+                        DropdownMenuItem(text = { Text("${mark.year} 年 ${mark.month} 月") },
+                            modifier = Modifier.testTag("month-${mark.year}-${mark.month}"),
+                            onClick = { open = false; jump(mark.row) })
+                    }
+                }
+            }
+            Box(Modifier.testTag("play-${section.year}").clip(CircleShape)
+                .clickable(onClick = { model.play(year = section.year) })
+                .clearAndSetSemantics { contentDescription = "放映 ${section.year} 年" }
+                .padding(start = 4.dp, end = 8.dp, top = 15.dp, bottom = 5.dp)) {
+                Row(Modifier.border(1.dp, colors.accent.copy(alpha = .45f), CircleShape)
+                    .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.PlayArrow, null, Modifier.size(15.dp), tint = colors.accent)
+                    Text("放映", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
+                }
+            }
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                Text("${section.count} 部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
+                if (section.spendLabel.isNotEmpty()) Text(section.spendLabel, fontFamily = mono, color = colors.muted,
+                    maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp))
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 8.dp),color = colors.line)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Home(
+    model: JournalModel, shelf: Shelf, sync: SyncStatus, appearance: Appearance, tickets: Boolean,
+    returnTo: String?, reducedMotion: Boolean, confirmDelete: (Film) -> Unit
+) {
+    val library = shelf.library
+    val list = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showTitle by remember { derivedStateOf { list.firstVisibleItemIndex >= 2 } }
+    var anchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var actions by remember { mutableStateOf<Film?>(null) }
+    // 首页与窗口顶栏在同一次组合中更新，返回时按钮直接使用当前片库和同步配置。
+    val sides = WindowInsets.safeDrawing.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val maxWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() } -
+        sides.calculateLeftPadding(direction) - sides.calculateRightPadding(direction)
+    Box(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        val inlineTotals = maxWidth >= 600.dp * LocalDensity.current.fontScale
+        val gap = if (tickets || wide) 18.dp else 14.dp
+        val min = (if (tickets) 380.dp else if (wide) 150.dp else 104.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val count = if (tickets && !wide) 1 else ((maxWidth - 32.dp + gap)/(min + gap)).toInt().coerceAtLeast(1)
+        val tileWidth = (maxWidth - 32.dp + gap) / count - gap
+        val feed = remember(shelf, count) { HomeFeed(library, count) }
+        // 预览期间列表保持原位，提交返回后才滚动到当前场次。
+        val motion = LocalTicketMotion.current
+        val destination = motion?.destination
+        LaunchedEffect(feed, returnTo) {
+            val saved = returnTo ?: anchor
+            val row = feed.index[saved]
+            if (row != null && list.layoutInfo.visibleItemsInfo.none { it.index == row }) {
+                list.scrollToItem(row)
+            }
+            returnTo?.let(model::returned)
+            snapshotFlow { list.firstVisibleItemIndex }.collect { top ->
+                anchor = if (top < 2) null else feed.rows.getOrNull(top - 2)?.films?.firstOrNull()?.id
+                    ?: feed.rows.getOrNull(top - 1)?.films?.firstOrNull()?.id
+            }
+        }
+        val header = topInset + barHeight
+        val backdrop = rememberHazeState()
+        CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
+            Box(Modifier.fillMaxSize().hazeSource(backdrop).background(colors.paper)) {
+                if (library.items.isEmpty()) {
+                    Box(Modifier.fillMaxSize().padding(top = header, bottom = bottomInset)) {
+                        EmptyLibrary(model, sync.configured)
+                    }
+                } else {
+                    val refresh = rememberPullToRefreshState()
+                    Box(Modifier.fillMaxSize().pullToRefresh(sync.running, refresh, sync.configured,
+                        onRefresh = model::syncNow)) {
+                        key(tickets) {
+                            LazyColumn(Modifier.fillMaxSize().testTag("feed"), state = list, contentPadding = PaddingValues(top = header, bottom = 112.dp + bottomInset)) {
+                                item("masthead") { Masthead(library, inlineTotals, model) }
+                                item("hero") { Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model) } }
+                                items(feed.rows, key = { it.key }, contentType = { it.films.isEmpty() }) { row ->
+                                    if (row.films.isEmpty()) {
+                                        YearHeading(row.year, wide, model, feed) { index ->
+                                            scope.launch { list.scrollToItem(index) }
+                                        }
+                                    } else {
+                                        val first = row.films.first().id == library.items[row.year.start].id
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = if (first) 0.dp else if (tickets) 18.dp else 22.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                            row.films.forEach { film ->
+                                                val tile = Modifier.weight(1f).testTag("film-${film.id}")
+                                                val open = { model.open(film.id) }
+                                                val manage = { actions = film }
+                                                if (tickets) TicketCard(film, wide, tileWidth, tile, manage, open)
+                                                else PosterTile(film, tile.combinedClickable(onLongClickLabel = "管理场次",
+                                                    onLongClick = manage, onClickLabel = "查看场次", onClick = open), reducedMotion)
+                                            }
+                                            repeat(count - row.films.size) { Spacer(Modifier.weight(1f)) }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (refresh.distanceFraction > 0f && !sync.running) {
+                            PullToRefreshDefaults.Indicator(refresh, false, Modifier.align(Alignment.TopCenter).padding(top = header),
+                                containerColor = colors.surface, color = colors.accent)
+                        }
+                    }
+                }
+            }
+            val paper = colors.paper
+            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+                0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)))
+                .padding(top = topInset, bottom = 8.dp)) {
+                TopControls(model, library, sync, appearance, tickets, showTitle) { year ->
+                    scope.launch { list.scrollToItem(feed.headers[year] ?: 0) }
+                }
+            }
+            if (library.items.isNotEmpty()) {
+                Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
+                var choices by remember { mutableStateOf(false) }
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomInset + 16.dp)) {
+                    AddRecordButton({ model.edit() }, { choices = true })
+                    JournalMenu(choices, { choices = false }) {
+                        DropdownMenuItem(text = { Text("从相册识票") }, modifier = Modifier.testTag("quickAlbum"),
+                            leadingIcon = { JournalImage("action_album", "", Modifier.size(20.dp), colors.accent) },
+                            onClick = { choices = false; model.edit(action = TicketAction.Pick) })
+                        DropdownMenuItem(text = { Text("扫描纸质票") }, modifier = Modifier.testTag("quickCamera"),
+                            leadingIcon = { JournalImage("action_camera", "", Modifier.size(20.dp), colors.accent) },
+                            onClick = { choices = false; model.edit(action = TicketAction.Capture) })
+                        DropdownMenuItem(text = { Text("手动录入") }, modifier = Modifier.testTag("quickManual"),
+                            leadingIcon = { Icon(Icons.Default.Edit, null, tint = colors.accent) },
+                            onClick = { choices = false; model.edit() })
+                    }
+                }
+            }
+        }
+    }
+    actions?.let { film ->
+        JournalAlert(onDismissRequest = { actions = null }, title = { Text(film.record.title) },
+            text = { Column {
+                Text(film.fullDate)
+                TextButton({ actions = null; model.play(film.viewingYear, film.id) }, Modifier.testTag("playFrom")) {
+                    Icon(Icons.Default.PlayArrow, null)
+                    Text("从这场开始放映 ${film.viewingYear} 年")
+                }
+            } }, confirmButton = {
+                TextButton({ actions = null; model.edit(film) }) { Text("编辑") }
+            }, dismissButton = {
+                Row {
+                    TextButton({ actions = null }) { Text("取消") }
+                    TextButton({ actions = null; confirmDelete(film) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }
+            })
+    }
+}

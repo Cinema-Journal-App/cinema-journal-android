@@ -1,0 +1,543 @@
+package app.yingjian.android
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.delay
+
+@Composable
+fun VenueScreen(page: Page, ui: JournalState, model: JournalModel) {
+    val shelf = ui.shelf ?: return
+    val library = shelf.library
+    val filter = if (page == Page.Cinemas) model.places.filter else VenueFilter()
+    val overview = filter == VenueFilter()
+    val cached = if (overview) shelf.venueDesk else null
+    val data by produceState(cached, shelf, filter) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        if (filter.query.isNotBlank()) delay(75)
+        val result = model.venueList(filter)
+        if (overview) shelf.venueDesk = result
+        value = result
+    }
+    val desk = data
+    Box(Modifier.fillMaxSize().background(colors.paper), contentAlignment = Alignment.TopCenter) {
+        val body = if (page == Page.Map) Modifier else Modifier.widthIn(max = 900.dp)
+        Column(body.fillMaxSize()) {
+            val proposals = desk?.proposals.orEmpty().filterNot { it.hidden(ui.ignoredCinemas) }
+            if (page == Page.Cinemas) {
+                Overview(desk, model, proposals, ui.ignoredCinemas.isNotEmpty())
+                return@Column
+            }
+            if (desk == null) {
+                if (page == Page.Map) Spacer(Modifier.height(topInset))
+                ToolHeader("", model)
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+                return@Column
+            }
+            val venue = desk.byKey[ui.cinema]
+            when (page) {
+                Page.Merges -> Merges(proposals, desk, model, ui.ignoredCinemas.isNotEmpty())
+                Page.ChangeCinema -> ui.venueTask?.let { ChangeVenue(it, desk, library, model, ui.busy) }
+                Page.Map -> FootprintMap(desk, model, ui.screens.last() == Page.Map)
+                Page.Cinema, Page.Location -> when {
+                    venue == null -> {
+                        ToolHeader("影院详情", model)
+                        Text("这家影院已没有记录", Modifier.padding(24.dp), color = colors.muted)
+                    }
+                    page == Page.Location -> LocationPage(venue, desk.cities.find { it.name == venue.region }?.center, model, ui.busy)
+                    else -> VenueDetail(venue, library, model)
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+internal fun VenueMark(v: Venue, size: Dp = 42.dp) {
+    val shape = RoundedCornerShape(size / 4)
+    if (v.logo != null) JournalImage(v.logo, v.chain, Modifier.size(size).clip(shape))
+    else Box(Modifier.size(size).clip(shape).background(if (v.unknown) colors.muted else hex("#827E4A")),
+        contentAlignment = Alignment.Center) {
+        Text(if (v.unknown) "?" else v.chain.ifBlank { v.name }.take(2), color = Color.White,
+            fontSize = (size.value * .33f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+@Composable
+private fun TinyStat(value: String, label: String, modifier: Modifier = Modifier, large: Boolean = false) {
+    val date = label == "第一次来" || label == "最近一次"
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, fontSize = if (large) 35.sp else if (date) 13.sp else 24.sp,
+            fontFamily = if (date) mono else serif, color = colors.ink, maxLines = 1,
+            fontWeight = if (date) FontWeight.Medium else FontWeight.Normal)
+        Text(label, fontSize = 11.sp, color = colors.muted)
+    }
+}
+
+@Composable
+private fun VenueLine(v: Venue, hint: String, modifier: Modifier, trailing: @Composable () -> Unit) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        VenueMark(v)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(v.label, color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(hint, color = colors.muted, fontSize = 12.sp)
+        }
+        trailing()
+    }
+}
+
+@Composable
+private fun CityFilter(label: String, count: Int?, active: Boolean, tag: String, action: () -> Unit) {
+    Row(Modifier.heightIn(min = 44.dp).testTag(tag).clip(CircleShape).clickable(onClick = action)
+        .semantics { selected = active }.padding(vertical = 6.dp)
+        .background(if (active) colors.amber else colors.surface, CircleShape)
+        .border(.7.dp, if (active) colors.amber else colors.line, CircleShape)
+        .padding(vertical = 6.dp, horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = if (active) Color.Black else colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (count != null) Text("  $count", color = if (active) hex("#694212") else colors.muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposal>, ignored: Boolean) {
+    val pending = proposals.size
+    val same = proposals.count { it.reason == "sameName" }
+    val summary = when {
+        pending > 0 -> listOfNotNull(
+            "$same 组只差写法".takeIf { same > 0 }, "${pending - same} 组名字相近".takeIf { pending > same }
+        ).joinToString(" · ") + "，确认后合并"
+        ignored -> "恢复已忽略的建议"
+        else -> "没发现重复影院，点进任意影院也可手动改名或并入"
+    }
+    val places = model.places
+    val f = places.filter
+    val manager = LocalFocusManager.current
+    var menu by remember { mutableStateOf(false) }
+    var search by rememberSaveable { mutableStateOf(f.query.isNotEmpty()) }
+    ToolHeader("影院总览", model) {
+        BarButton(BarSymbol.Sort, "排序与搜索", { menu = true }, Modifier.testTag("venueMenu"))
+        JournalMenu(menu, { menu = false }) {
+            for ((sort, label) in listOf("visits" to "去的次数", "recent" to "最近去过", "name" to "影院名称")) {
+                DropdownMenuItem({ Text(label) }, {
+                    menu = false
+                    places.filter = f.copy(sort = sort)
+                }, trailingIcon = { if (f.sort == sort) Icon(Icons.Default.Check, "已选") })
+            }
+            HorizontalDivider()
+            DropdownMenuItem({ Text(if (search) "关闭搜索" else "搜索影院") }, {
+                menu = false; search = !search
+                if (!search) places.filter = f.copy(query = "")
+            }, leadingIcon = { BarSymbol.Search.Draw(Modifier.size(20.dp)) })
+            DropdownMenuItem({ Text("观影地图") }, { menu = false; model.venues(Page.Map) },
+                leadingIcon = { Icon(Icons.Default.LocationOn, null) })
+        }
+    }
+    if (search) QueryField(f.query, "影院名或城市", "venueQuery", { places.filter = f.copy(query = it) }, focus = true)
+    if (d == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize().testTag("venueList"), contentPadding = PaddingValues(20.dp, 6.dp, 20.dp, 36.dp + bottomInset)) {
+        item("stats") {
+            Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
+                TinyStat(d.count.toString(), "家影院", large = true)
+                TinyStat(d.cities.size.toString(), "座城市", large = true,
+                    modifier = Modifier.testTag("venueMap").clickable { model.venues(Page.Map) })
+                TinyStat(d.chainCount.toString(), "个院线", large = true)
+            }
+        }
+        if (d.count > 0 && f.query.isBlank() && f.chain == null && f.region == null) item("favourite") {
+            val v = d.venues.first()
+            Row(Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(colors.card))
+                .background(Brush.horizontalGradient(listOf(hex("#1869AB"), hex("#234567"), hex("#1C1B1A"))))
+                .testTag("mostVisited").clickable { model.cinema(v.key) }.padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+                VenueMark(v, 49.dp)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Eyebrow("最常去", colors.amber)
+                    Text(v.name, fontSize = 17.sp, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text("${v.ids.size} 场 · 从 ${v.firstDate.take(7)} 起", fontSize = 12.sp, color = Color.White.copy(.76f))
+                }
+                Chevron(Color.White.copy(.72f))
+            }
+        }
+        item("suggestions") {
+            val teal = if (colors.dark) hex("#2DD4BF") else hex("#0F766E")
+            BoxWithConstraints(Modifier.padding(top = 12.dp).clip(RoundedCornerShape(colors.card)).background(colors.surface)
+                .testTag("mergeList").clickable { model.venues(Page.Merges) }.padding(14.dp)) {
+                val compact = maxWidth < 291.dp * LocalDensity.current.fontScale
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    JournalImage("action_merge", "", Modifier.background(teal.copy(.14f), RoundedCornerShape(11.dp))
+                        .padding(9.dp).size(20.dp), teal)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("影院合并与纠错", fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(summary, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted)
+                        if (compact && pending > 0) Text("$pending 处待确认", fontSize = 12.sp, color = colors.accent, fontWeight = FontWeight.Bold)
+                    }
+                    if (!compact && pending > 0) Text("$pending 处待确认", Modifier.background(colors.amber, CircleShape)
+                        .padding(horizontal = 8.dp, vertical = 4.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Chevron(colors.muted.copy(.65f))
+                }
+            }
+        }
+        item("filters") {
+            Column(Modifier.padding(top = 11.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    fun city(region: String?) {
+                        manager.clearFocus()
+                        val chain = f.chain?.takeIf { selected ->
+                            d.venues.any { !it.unknown && (region == null || it.region == region) && it.chain == selected }
+                        }
+                        places.filter = f.copy(region = region, chain = chain)
+                    }
+                    CityFilter("全部城市", null, f.region == null, "allCities") { city(null) }
+                    for (c in d.cities) CityFilter(c.name, c.keys.size, f.region == c.name, "city-${c.name}") { city(c.name) }
+                    if (d.unassigned > 0) CityFilter("没填城市", d.unassigned, f.region == "", "noCity") { city("") }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CityFilter("全部院线", null, f.chain == null, "allChains") { places.filter = f.copy(chain = null) }
+                    for (c in d.chains) CityFilter(c.label, c.count, f.chain == c.label, "chain-${c.label}") {
+                        manager.clearFocus(); places.filter = f.copy(chain = c.label.takeUnless { it == f.chain })
+                    }
+                }
+            }
+        }
+        if (d.groups.isEmpty()) item("empty") {
+            Text(if (d.venues.isEmpty()) "记下看电影的地方，这里会按城市整理。" else "没有符合条件的影院",
+                Modifier.padding(vertical = 32.dp), color = colors.muted)
+            if (d.venues.isNotEmpty()) TextButton({ places.filter = VenueFilter() }) { Text("显示全部影院") }
+        }
+        for (group in d.groups) {
+            item("label-${group.label}") {
+                Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+                    Text(group.label, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                    Text("${group.keys.size} 家  ·  ${group.visits} 场", fontSize = 12.sp, color = colors.muted)
+                }
+            }
+            itemsIndexed(group.keys, key = { _, key -> key }) { i, key ->
+                val v = d.byKey.getValue(key)
+                val top = if (i == 0) colors.card else 0.dp
+                val bottom = if (i == group.keys.lastIndex) colors.card else 0.dp
+                Column(Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.surface)) {
+                    VenueLine(v, "${v.region.ifEmpty { "没填城市" }} · 最近 ${v.lastDate}",
+                        Modifier.testTag("venue-${v.ids.first()}").clickable { model.cinema(key) }) {
+                        TinyStat(v.ids.size.toString(), "场")
+                    }
+                    if (bottom == 0.dp) HorizontalDivider(Modifier.padding(start = 67.dp), color = colors.line)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Merges(proposals: List<Proposal>, desk: VenueDesk, model: JournalModel, ignored: Boolean) {
+    ToolHeader("影院合并与纠错", model)
+    LazyColumn(contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 20.dp + bottomInset), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Text("这些影院名可能是同一家。选一个要保留的名字合并，其余名字的记录都会改成它，并同步到其他设备。",
+                fontSize = 14.sp, lineHeight = 21.sp, color = colors.muted)
+            if (proposals.isEmpty()) EmptyState("没有待确认的影院", "如需改名或并入，请在影院详情页打开右上角菜单。")
+        }
+        items(proposals, key = { it.id }) { p ->
+            val rows = p.names.mapNotNull { desk.byKey["${p.region}\n$it"] }
+            var keepName by rememberSaveable { mutableStateOf(p.names.first()) }
+            Column(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(colors.card)).padding(16.dp)) {
+                Text(if (p.reason == "sameName") "只有全半角或标点不同" else "同一院线，店名相近",
+                    fontSize = 14.sp, color = colors.accent, fontWeight = FontWeight.Bold)
+                for ((index, v) in rows.withIndex()) {
+                    if (index > 0) HorizontalDivider(color = colors.line)
+                    Row(Modifier.fillMaxWidth().clickable { keepName = v.name }
+                        .semantics { selected = keepName == v.name }.padding(vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(keepName == v.name, null)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(v.name, fontWeight = FontWeight.SemiBold)
+                            Text("${p.region.ifEmpty { "没填城市" }} · ${v.ids.size} 场 · ${v.firstDate.take(7)} – ${v.lastDate.take(7)}",
+                                fontSize = 12.sp, color = colors.muted)
+                        }
+                    }
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                    @Composable fun Actions(modifier: Modifier) {
+                        Button({ model.reviseCinema(VenueTask(Change.Suggestion, rows.first { it.name == keepName }, p.names)) },
+                            modifier.heightIn(min = 48.dp).testTag("propose-${rows.first().ids.first()}")) { Text("合并为所选") }
+                        FilledTonalButton({ model.ignoreCinema(p.id) },
+                            modifier.heightIn(min = 48.dp).testTag("ignore-${rows.first().ids.first()}")) { Text("不是同一家") }
+                    }
+                    if (maxWidth < 258.dp * LocalDensity.current.fontScale) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Actions(Modifier.fillMaxWidth()) }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Actions(Modifier.weight(1f)) }
+                    }
+                }
+            }
+        }
+        if (ignored) item { TextButton({ model.ignoreCinema(null) }, Modifier.testTag("restoreMerges")) { Text("恢复忽略的建议") } }
+    }
+}
+
+@Composable
+private fun brandTint(tint: String?): Color {
+    if (tint == null) return colors.muted
+    val color = hex(tint)
+    return if (colors.dark) color else color.copy(
+        red = color.red * .62f, green = color.green * .62f, blue = color.blue * .62f)
+}
+
+@Composable
+private fun Breakdown(title: String, values: List<Frequency>) {
+    if (values.isEmpty()) return
+    Column(Modifier.padding(bottom = 21.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Eyebrow(title)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (v in values) {
+                val tint = brandTint(v.tint)
+                val plain = v.logo == null && v.sounds.isEmpty()
+                val caption = v.caption ?: v.label
+                Row(Modifier.clearAndSetSemantics { contentDescription = "$title ${v.label}，${v.count} 场" }
+                    .background(colors.surface, RoundedCornerShape(14.dp)).heightIn(min = 30.dp)
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (plain) Box(Modifier.size(6.dp).background(tint, CircleShape))
+                    if (v.logo != null) JournalImage(v.logo, v.label, Modifier.height(12.dp).widthIn(max = 94.dp), tint)
+                    if (caption.isNotBlank()) Text(caption, Modifier.weight(1f, fill = false),
+                        fontSize = if (plain) 13.sp else 12.5.sp, fontWeight = FontWeight.Medium,
+                        color = if (plain) colors.ink else tint)
+                    v.sounds.forEach { sound ->
+                        JournalImage(sound.logo, v.label, Modifier.height(10.dp).widthIn(max = 86.dp), brandTint(sound.tint))
+                    }
+                    Text("×${v.count}", fontFamily = mono, color = colors.muted, fontSize = 11.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VenueDetail(v: Venue, library: Library, model: JournalModel) {
+    var menu by remember { mutableStateOf(false) }
+    ToolHeader("", model) {
+        BarButton(BarSymbol.More, "整理影院", { menu = true }, Modifier.testTag("cinemaMenu"))
+        JournalMenu(menu, { menu = false }) {
+            for (change in listOf(Change.Rename, Change.Combine, Change.Region)) {
+                if (v.unknown && change == Change.Region) continue
+                DropdownMenuItem({ Text(change.label) }, { menu = false; model.reviseCinema(VenueTask(change, v)) },
+                    Modifier.testTag("change-$change"))
+            }
+        }
+    }
+    val years = remember(v.ids, library) { v.ids.mapNotNull(library.byId::get).groupBy { it.viewingYear } }
+    val grid = rememberLazyGridState()
+    val destination = LocalTicketMotion.current?.destination?.current
+    LaunchedEffect(destination, years) {
+        if (destination != null && grid.layoutInfo.visibleItemsInfo.none { it.key == destination }) {
+            var offset = 1 // 影院简介
+            for (movies in years.values) {
+                offset++ // 年份
+                val index = movies.indexOfFirst { it.id == destination }
+                if (index >= 0) {
+                    grid.scrollToItem(offset + index)
+                    break
+                }
+                offset += movies.size
+            }
+        }
+    }
+    LazyVerticalGrid(GridCells.Adaptive(102.dp), Modifier.fillMaxSize().testTag("cinemaRecords"), state = grid,
+        contentPadding = PaddingValues(20.dp, 6.dp, 20.dp, 32.dp + bottomInset), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        item(span = { GridItemSpan(maxLineSpan) }) {
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    VenueMark(v, 60.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(v.label, fontSize = 23.sp, fontWeight = FontWeight.Bold, lineHeight = 29.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (!v.unknown) Badge(v.chain, tint = colors.accent)
+                            Badge(v.region.ifEmpty { "没填城市" })
+                        }
+                    }
+                }
+                TextButton({
+                    when {
+                        v.unknown -> model.reviseCinema(VenueTask(Change.Rename, v))
+                        v.region.isBlank() -> model.reviseCinema(VenueTask(Change.Region, v))
+                        else -> model.venues(Page.Location)
+                    }
+                }, Modifier.testTag("locate").padding(vertical = 8.dp)) {
+                    JournalImage("action_map", "", Modifier.size(19.dp), colors.accent)
+                    Spacer(Modifier.width(5.dp))
+                    Text(when {
+                        v.unknown -> "补填影院名"
+                        v.region.isBlank() -> "补填所在城市"
+                        v.correction != null -> "已校正 · 查看或更改位置"
+                        else -> "查看或校正影院位置"
+                    })
+                }
+                BoxWithConstraints(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(colors.card))
+                    .padding(horizontal = 10.dp, vertical = 15.dp)) {
+                    val minimum = (225 + 13 * v.spend.length + 15 * v.ids.size.toString().length).dp
+                    if (maxWidth < minimum * LocalDensity.current.fontScale) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                TinyStat(v.ids.size.toString(), "场", Modifier.weight(1f))
+                                if (v.spend.isNotBlank()) TinyStat(v.spend, "花费", Modifier.weight(1f))
+                            }
+                            HorizontalDivider(color = colors.line)
+                            Row(Modifier.fillMaxWidth()) {
+                                TinyStat(v.firstDate, "第一次来", Modifier.weight(1f))
+                                TinyStat(v.lastDate, "最近一次", Modifier.weight(1f))
+                            }
+                        }
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            TinyStat(v.ids.size.toString(), "场")
+                            VerticalDivider(Modifier.height(32.dp), color = colors.line)
+                            TinyStat(v.firstDate, "第一次来")
+                            VerticalDivider(Modifier.height(32.dp), color = colors.line)
+                            TinyStat(v.lastDate, "最近一次")
+                            if (v.spend.isNotBlank()) {
+                                VerticalDivider(Modifier.height(32.dp), color = colors.line)
+                                TinyStat(v.spend, "花费")
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(25.dp))
+                Breakdown("特效厅", v.specials)
+                Breakdown("制式", v.formats)
+                Breakdown("影厅", v.halls)
+                Row(Modifier.padding(top = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Eyebrow("在这里看过的电影")
+                    Eyebrow("${v.ids.size} 场", colors.accent)
+                }
+            }
+        }
+        years.forEach { (year, movies) ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.padding(top = 14.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(year.toString(), fontFamily = serif, fontSize = 29.sp)
+                    Text("${movies.size} 场", Modifier.padding(bottom = 4.dp), fontSize = 12.sp, color = colors.muted)
+                }
+            }
+            items(movies, key = { it.id }) { film ->
+                PosterTile(film, Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("result-${film.id}")
+                    .clickable { model.openResult(film.id, v.ids) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.ChangeVenue(task: VenueTask, d: VenueDesk, library: Library, model: JournalModel, busy: Boolean) {
+    val v = task.venue
+    val city = task.change == Change.Region
+    val combine = task.change == Change.Combine
+    var region by rememberSaveable { mutableStateOf(v.region) }
+    var target by rememberSaveable { mutableStateOf(if (combine || v.unknown) "" else v.name) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var previewing by rememberSaveable { mutableStateOf(false) }
+    val edit = CinemaEdit(v.region, task.names, region, target)
+    val preview by produceState<CinemaPreview?>(null, edit, library) {
+        value = null
+        if (target.isNotBlank()) {
+            delay(80)
+            value = model.venuePreview(edit)
+        }
+    }
+    val manager = LocalFocusManager.current
+    ToolHeader(if (previewing) "确认变更" else task.change.label, model)
+    Column(Modifier.weight(1f)) {
+        if (!previewing) {
+            Text(task.names.joinToString("  ·  ") { it.ifBlank { "没填影院" } }, Modifier.padding(20.dp, 12.dp),
+                fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            if (combine) {
+                QueryField(query, "在同城影院中查找", "chooseVenue", { query = it })
+                val others = d.venues.filter { !it.unknown && it.region == v.region && it.key != v.key && it.name.contains(query.trim(), true) }
+                LazyColumn(contentPadding = PaddingValues(16.dp)) {
+                    if (others.isEmpty()) item { Text("没有找到同城影院", color = colors.muted) }
+                    items(others, key = { it.key }) { other ->
+                        VenueLine(other, "${other.region} · ${other.ids.size} 场",
+                            Modifier.testTag("mergeInto-${other.ids.first()}").clickable { manager.clearFocus(); target = other.name }) {
+                            RadioButton(other.name == target, null)
+                        }
+                    }
+                }
+            } else Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+                OutlinedTextField(if (city) region else target, { if (city) region = it else target = it },
+                    Modifier.fillMaxWidth().testTag("newVenueValue"), singleLine = true,
+                    label = { Text(if (city) "所在城市" else "保留的影院名称") })
+                val options = if (city) (d.cities.map { it.name } - v.region) else task.names.filter { it.isNotBlank() && it != "?" }
+                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    for (option in options) CityFilter(option, null, (if (city) region else target) == option,
+                        "use-$option") { if (city) region = option else target = option }
+                }
+                if (city && region.isBlank() && v.region.isNotBlank())
+                    Text("留空将移出观影地图。", Modifier.padding(top = 14.dp), color = colors.muted)
+            }
+        } else preview?.let { p ->
+            LazyColumn(Modifier.testTag("affected"), contentPadding = PaddingValues(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    Text(p.target, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("${p.region.ifEmpty { "没填城市" }} · 共 ${p.total} 场", color = colors.accent)
+                    if (p.existing > 0) Text("目标影院已有 ${p.existing} 场，原记录保留。", fontSize = 14.sp)
+                    if (p.movesLocation) Text(if (p.keepsLocation) "两边都已校正，将保留目标影院的位置。" else "校正位置将一同迁移。",
+                        color = colors.accent, fontSize = 14.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Eyebrow("将修改 ${p.ids.size} 场")
+                }
+                items(p.ids, key = { it }) { id ->
+                    library.byId[id]?.let { film ->
+                        Row(Modifier.fillMaxWidth().background(colors.surface, RoundedCornerShape(14.dp)).padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Poster(film, Modifier.width(36.dp).aspectRatio(2f / 3f), radius = 5.dp)
+                            Column {
+                                Text(film.record.title, fontWeight = FontWeight.Bold)
+                                Text("${film.record.date} · ${film.record.cinema}", fontSize = 12.sp, color = colors.muted)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Row(Modifier.navigationBarsPadding().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (previewing) TextButton({ previewing = false }) { Text("再修改") }
+        Button({
+            manager.clearFocus()
+            if (previewing) preview?.let { model.changeCinema(edit, it) } else previewing = true
+        }, Modifier.weight(1f).testTag(if (previewing) "commitCinema" else "previewCinema").heightIn(min = 48.dp),
+            enabled = !busy && !preview?.ids.isNullOrEmpty()) {
+            Text(if (previewing) "确认修改 ${preview?.ids?.size ?: 0} 场" else "查看受影响的场次")
+        }
+    }
+}

@@ -1,0 +1,102 @@
+# Android 开发与验证
+
+[返回项目首页](../README.md) · [共享核心](https://github.com/Cinema-Journal-App/cinema-journal-core)
+
+## 安装调试包
+
+在项目根目录运行。安装前请确认设备中的同包名应用与调试包签名一致。需要保留现有正式版时，使用独立模拟器或下文的 `uitest` 变体。
+
+```sh
+scripts/build.sh
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+`scripts/build-internal.sh` 用本机调试证书签署启用压缩的包，输出到 `app/build/outputs/apk/internal/yingjian-internal.apk`。正式分发使用独立的签名环境，日常编译和测试无需发行凭据。
+
+## 隐私政策
+
+应用内「设置 → 关于 → 隐私政策」读取 `app/src/main/assets/privacy.json`。对应的[网页](https://beetya.ng/movie/privacy-android)使用相同内容。将 [Web 仓库](https://github.com/Cinema-Journal-App/cinema-journal-web)检出到同级目录 `movie-tracker` 后，在 Android 项目中生成静态页面。
+
+```sh
+python3 scripts/render-privacy.py > ../movie-tracker/public/privacy-android.html
+```
+
+## 实现
+
+- `SystemBars.kt` 按窗口切换系统栏图标和放映全屏状态。首页、详情和地图的背景延伸到边缘，交互控件避开挖孔和系统栏。滚动区把底部留白放在内容末尾，软键盘由导航容器统一避让。地图按工具栏和系统栏内侧的范围放置标记。拖到边缘时，引线指向实际位置。
+- `app/src/main/kotlin/app/yingjian/android` 中，`MainActivity` 使用 Navigation 3 和生命周期感知的 StateFlow。`JournalModel` 持有浏览范围、编辑草稿和 6 秒撤销状态。`LibraryStore` 在后台准备片库，先写应用私有目录的 `files/snapshot.json`，成功后更新界面。
+- `Home` 和 `HomeFeed` 按可用宽度组行。`Hero` 渲染当日推荐，`Tickets` 绘制文字海报、横票与票根。`Detail` 以进入时的 ID 序列翻页，`Editor` 接受草稿、历史建议和重复提示。外观和布局保存在本机 `journal` 偏好中。
+- `StatsScreen` 以年份分页，`Statistics` 在后台调用 Rust 的 `computeStats`。`Charts` 用 Compose Canvas 绘制趋势与制式图。点影院、二刷榜或日期进入相应范围。
+- `ShareArt` 用 Android Canvas 绘制 1200 像素宽的票根和年报。`SharePreview` 从同一张 PNG 保存或分享。Android 10 起写入 `Pictures/影见`，旧版使用系统另存为。FileProvider 仅对外提供 `cache/cards` 下的分享图。
+- `Screening` 支持按年放映、全库随机和从当前场次播放，前台才计时并保持亮屏。`TicketMotion` 按来源页与场次 ID 连接海报，支持系统减少动画设置。
+- `BackMotion` 接收系统返回进度。`DetailClick` 和 `DetailExit` 处理点击、侧滑与下拉时的海报位置和详情页收束。手势取消后回到当前详情。放映、票根原图和对话框分别处理自己的返回层级。
+- OPPO 设备首次获得窗口焦点时重新提交窗口参数，恢复 ColorOS 17 的连续返回进度。左右边缘全部由系统处理。`systemEdgeMovesPosterBeforeRelease` 在手势导航下从屏幕边缘注入触摸，检查松手前的海报尺寸。
+- `Search` 复用首页布局。`SearchSession` 保存组合条件和结果，详情按进入时的 ID 顺序翻页。点首页「部电影」进入 `TitleFixes`，可预览统一片名、手动改名和恢复已忽略的提示。
+- 点首页「家影院」打开 `Cinemas`，按城市与院线交叉筛选，进详情改名、调整城市或并入同城影院。点「座城市」进入 `Footprints`。总览用 Natural Earth 本地数据，街道图由 [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/) 按需加载 [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) 瓦片。地点查询使用 [Photon](https://github.com/komoot/photon)。应用无需设备定位权限，断网可查看列表、手动落点或输入经纬度。
+- `FilmSection` 展示资料、评分及换图入口。`FilmCatalog` 分开缓存影片资料、外部评分和三种尺寸的海报。`PosterMatcher` 最多并发 3 次自动搜索，写入时用最新快照检查手选结果。
+- `Settings` 提供同步设置、文件预览、完整备份、识票和影片服务 Key、外观与版本信息。`CredentialStore` 使用 Tink 调用 [Android Keystore](https://developer.android.com/privacy-and-security/keystore)，凭据密文保存在 `noBackupFilesDir/journal.accounts`。普通偏好仅保存非敏感设置与上次同步时间。
+- 网络请求在片库写锁外执行。`JournalModel` 在提交时合并期间的本机改动，处理配置变更、自动同步和待上传状态。长按首页同步按钮进入设置，配置好后可轻点或在列表顶部下拉同步。
+- `TicketScanner` 支持系统选图、[CameraX 拍摄](https://developer.android.com/media/camera/camerax/take-photo)和主动粘贴。长按首页加号可直达选图或拍摄。`MainActivity` 在首次启动和 `onNewIntent` 接收单图分享，`JournalModel` 排队处理，保留正在输入的草稿。
+- `TicketReader` 使用随包安装的 ML Kit 中文识别与条码扫描。本机模式离线运行。设置云端识别后，应用会为每张票显示接收方，用户可以选择仅在本机识别。只有用户确认发送并成功完成票码遮盖处理，才将图片副本和识别文字交给云端。`TicketPhotos` 在 `noBackupFilesDir/TicketPhotos` 保存独立的原图副本。原图默认留档，可在核对时关闭，也可在编辑页更换或移除。
+
+## 测试
+
+连接一台模拟器或测试设备。首次进入放映时，如系统显示全屏手势说明，点「知道了」后再测键盘快捷键。仪器测试可在开发者选项中关闭动画程序时长缩放，避免首页自动轮播干扰 Compose 空闲检测。
+
+在项目目录执行
+
+```sh
+scripts/build.sh :app:connectedUitestAndroidTest
+scripts/build.sh :app:lintDebug :app:assembleRelease
+```
+
+仪器测试只写 `app.yingjian.android.uitest`。`JournalTest` 覆盖离线片库、场次编辑、按月直达与无障碍焦点。`DataTest` 使用系统密钥库、文件和 Compose 表单验证导入、恢复、模型选择与下拉同步。`SyncTest` 用本机 MockWebServer 模拟条件写入、连续冲突、只读、凭据错误、切账号、前台节流、同步期间录入和远端删除。样例来自 [36 场片库](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1/sample.json) 和 [坐标回读样本](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/fixtures/library_coordinates.json)。
+
+`PredictiveBackTest` 覆盖双侧返回、中途反向、取消与提交、海报行定位、编辑和设置草稿、地图层级、翻票与对话框。保留系统动画时还会核对手势中间帧。设备复测时开启手势导航，在放映页从屏幕中央滑动切片，再从边缘滑动返回。全屏时保留[系统手势](https://developer.android.com/reference/androidx/core/view/WindowInsetsControllerCompat)，票根背面先翻回海报。
+
+```sh
+scripts/build.sh :app:connectedUitestAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.yingjian.android.PredictiveBackTest
+```
+
+`CinemaTest` 验证同城并入、跨城同名保护、补填影院、地图标记拖到状态栏后的点按、地图与场次联动、重启、四城校正和 WebDAV 上传。`SyncTest` 还会读回鸿蒙清除北京校正的密文。`uitest` 的地点查询使用固定候选，街道图与在线地点服务在 Debug 包复测。
+
+`DiscoveryTest` 验证多条件交集、排序与详情范围、日期编辑后的滚动位置、原图筛选、手选海报优先、过期缓存、错误 Key 复测和改名。仅 `uitest` 变体将影片服务及图片请求分发到[本机样本](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/discovery)。Debug 与 Release 使用 `src/online` 的 OkHttp 客户端。
+
+```sh
+scripts/build.sh :app:connectedUitestAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.yingjian.android.DiscoveryTest
+```
+
+`TicketTest` 使用[带码样票](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/tickets)和 MockWebServer 检验离线识别、旋转、分享排队、剪贴板、补全、别名、遮码、逐张发送确认、拒绝后本机识别、云端失败、取消和原图重试。仅运行识票测试可将上述类名换成 `app.yingjian.android.TicketTest`。
+
+`ReviewTest` 覆盖全部和年度统计、币种与同比、制式图和趋势选择、影院与二刷榜下钻、月份未知日、六种分享图、长备注、海报上限、列表边界与按钮避让、放映时隐藏系统栏和退出后恢复、前后台计时。仅运行这组设备测试可执行
+
+```sh
+scripts/build.sh :app:connectedUitestAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=app.yingjian.android.ReviewTest
+```
+
+## 性能采样
+
+使用 Android 12（API 31）及以上的独立测试设备，保持前台亮屏。Android 15（API 35）起另采集进程冷启动至列表可操作的时间。选择序列号后执行
+
+```sh
+adb devices
+python3 scripts/measure.py "替换为测试设备序列号" --output build/measure.json
+```
+
+脚本安装 `app.yingjian.android.benchmark`，测量结束后卸载。该包使用 Release 的编译和压缩设置，只读取合成片库和样票，无网络、相机权限。1,000 场和 5,000 场各冷启动三次，记录海报墙与票根滚动、布局切换、组合搜索、年度长图的帧耗时和进程 PSS。另用系统密钥库回读测试配置，离线识别一张样票。详细口径见[内测报告](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/README.md)。
+
+## 系统分享与设备能力
+
+```sh
+scripts/build.sh :sender:assembleDebug :probe:assembleDebug
+adb install -r probe/build/outputs/apk/debug/probe-debug.apk
+adb install -r sender/build/outputs/apk/debug/sender-debug.apk
+adb shell am start -n app.yingjian.android.sender/.Sender
+```
+
+开启飞行模式，在系统分享面板选「影见」，核对《星海归途》。保持表单打开，回到样票应用再分享一次，取消第一张后应自动出现下一张。单独测试底层能力时选「影见 · 设备验证」。用合成票确认两处码框、行框和票面信息，离线地图应显示 4 个点。恢复网络后点「加载 MapLibre 演示底图」。调试包可用 `adb shell run-as app.yingjian.android.probe cat files/result.json` 读取结果。验证包只使用合成样票，结果文件会包含识别文字。
+
+[P2.0 界面与交互](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p2.0/README.md) · [P1.7 双端内测](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.7/README.md) · [P1.6 统计、分享与放映](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.6/README.md) · [P1.5 影院与观影地图](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.5/README.md) · [P1.4 识票与原图留档](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.4/README.md) · [P1.3 查找与资料](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.3/README.md) · [P1.2 数据接入与四端互通](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.2/README.md) · [P1.1 离线片库与性能](https://github.com/Cinema-Journal-App/cinema-journal-core/blob/main/docs/p1.1/README.md)

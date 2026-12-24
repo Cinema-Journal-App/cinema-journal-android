@@ -1,0 +1,4 @@
+<paths>
+    <cache-path name="cards" path="cards/" />
+    <cache-path name="tickets" path="ticket-samples/" />
+</paths>

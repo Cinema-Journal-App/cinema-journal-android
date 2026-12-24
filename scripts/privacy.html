@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>隐私政策 · 影见 Android | Cinema Journal Privacy Policy</title>
+  <meta name="description" content="影见 Android 版隐私政策。了解票根识别、海报和地图服务、WebDAV 加密同步，以及如何管理、备份或删除你的观影数据。">
+  <link rel="canonical" href="{{canonical}}">
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --paper: #f3eee5; --card: #fffdf8; --ink: #1c1917; --muted: #6b645c;
+      --accent: #a64b07; --line: #1c191720;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --paper: #0d0c0b; --card: #1a1816; --ink: #f4f1ea; --muted: #b9b2aa;
+        --accent: #f59e0b; --line: #f4f1ea25;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0 auto; max-width: 1110px; padding: 0 5vw 70px;
+      background: var(--paper); color: var(--ink); overflow-wrap: anywhere;
+      font: 16px/1.75 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    }
+    header, .brand, .language, footer, h2, nav a { display: flex; align-items: center; }
+    header {
+      justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 24px 0;
+      margin-bottom: 36px; border-bottom: 1px solid var(--line);
+    }
+    .brand { font-size: 29px; font-weight: 850; line-height: 1; }
+    .brand small {
+      border-left: 2px solid var(--accent); padding-left: 11px; margin-left: 12px;
+      font: 800 10px/1.3 -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: .17em; color: var(--accent);
+    }
+    .language { border: 1px solid var(--line); background: var(--card); border-radius: 50px; padding: 4px; }
+    a { color: var(--accent); text-underline-offset: 4px; }
+    .language a {
+      padding: 6px 16px; color: var(--muted); font-size: 14px; font-weight: 600;
+      border-radius: 40px; text-decoration: none;
+    }
+    html[lang="zh-Hans"] a[href="#zh"], html[lang="en"] a[href="#en"] {
+      color: var(--card); background: var(--ink);
+    }
+    article { display: grid; grid-template-columns: minmax(205px, 29%) minmax(0, 1fr); gap: 4%; align-items: start; }
+    article + article { margin-top: 40px; }
+    html[lang="zh-Hans"].js #en, html[lang="en"].js #zh { display: none; }
+    .js article { margin-top: 0; }
+    aside { position: sticky; top: 30px; }
+    h1 { margin: 3px 0 10px; line-height: 1.23; font-size: clamp(32px, 3.2vw, 40px); letter-spacing: -.035em; }
+    .meta, code, nav a { font-size: 14px; color: var(--muted); }
+    nav { margin-top: 24px; padding-top: 14px; border-top: 1px solid var(--line); }
+    nav a { line-height: 1.4; padding: 11px 0; gap: 13px; text-decoration: none; font-weight: 500; }
+    nav a:hover, section:target h2, h2 span, nav span { color: var(--accent); }
+    h2 span, nav span { font: 500 13px/1.6 ui-monospace, monospace; }
+    .paper { border: 1px solid var(--line); border-radius: 24px; padding: 0 clamp(22px, 3.5vw, 44px); background: var(--card); }
+    .intro, section { padding: 28px 0; }
+    .intro { border-bottom: 1px dashed var(--line); color: var(--muted); }
+    .intro p:first-child { font-size: 20px; letter-spacing: -.01em; line-height: 1.6; color: var(--ink); font-weight: 650; }
+    .intro code { display: block; margin-top: 12px; font-size: 13px; }
+    section + section, footer { border-top: 1px solid var(--line); }
+    section { scroll-margin-top: 14px; }
+    h2 { gap: 12px; font-size: 21px; line-height: 1.4; margin: 0 0 15px; }
+    p { margin: 0; }
+    p + p { margin-top: 12px; }
+    footer { gap: 14px 22px; flex-wrap: wrap; padding: 21px 0; line-height: 1.5; font-size: 14px; }
+    footer a:last-child { color: var(--muted); margin-left: auto; }
+    @media (min-width: 1150px) { body { padding-inline: 50px; } }
+    @media (max-height: 680px) { aside { position: static; } }
+    @media (max-width: 800px) {
+      body { padding: 0 16px 30px; }
+      article { display: block; }
+      header { margin: 0 4px 22px; padding: 18px 0; }
+      .brand { font-size: 26px; }
+      .brand small { font-size: 9px; margin-left: 9px; padding-left: 9px; }
+      .language a { padding-inline: 12px; }
+      aside { position: static; margin: 0 5px 20px; }
+      nav { display: none; }
+      .paper { padding-inline: 20px; border-radius: 19px; }
+      .intro, section { padding: 21px 0; }
+      .intro p:first-child { font-size: 18px; }
+      h2 { font-size: 19px; }
+    }
+    @media print { aside { position: static; } article { display: block; } .language, nav { display: none; } h2 { break-after: avoid; } }
+  </style>
+</head>
+<body id="top">
+  <header>
+    <div class="brand">影见<small>CINEMA<br>JOURNAL</small></div>
+    <div class="language" aria-label="Language"><a href="#zh" lang="zh-Hans">中文</a><a href="#en" lang="en">English</a></div>
+  </header>
+  <main>{{articles}}
+  </main>
+  <script>
+    const root = document.documentElement
+    function selectLanguage() {
+      const hash = location.hash
+      if (hash.startsWith('#en')) root.lang = 'en'
+      if (hash.startsWith('#zh')) root.lang = 'zh-Hans'
+      if (hash === '#en' || hash === '#zh') window.scrollTo(0, 0)
+      document.title = root.lang === 'en' ? 'Privacy Policy · Cinema Journal for Android' : '隐私政策 · 影见 Android'
+    }
+    root.classList.add('js')
+    selectLanguage()
+    window.addEventListener('hashchange', selectLanguage)
+  </script>
+</body>
+</html>

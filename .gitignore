@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+.idea/
+build/
+local.properties
+*.iml
+.DS_Store
+__pycache__/
+*.jks
+*.keystore
+*.p12
+*.aab
+*.apk
+keystore.properties
