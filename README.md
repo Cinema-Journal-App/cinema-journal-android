@@ -7,6 +7,7 @@
 <h1 align="center">影见 · Cinema Journal for Android</h1>
 <p align="center"><em>A personal cinema journal built with Kotlin and Jetpack Compose.</em></p>
 <p align="center">
+  <a href="https://beetya.ng/cinemajournal">官网</a> ·
   <a href="https://github.com/Cinema-Journal-App">全平台</a> ·
   <a href="https://github.com/Cinema-Journal-App/cinema-journal-core">共享核心</a> ·
   <a href="docs/development.md">开发与测试</a> ·
