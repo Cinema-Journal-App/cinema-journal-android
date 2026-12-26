@@ -17,13 +17,13 @@
 在影院门口拍下票根，散场后给这次观影留一句话。首页可以在海报墙和票根之间切换，点进一场电影，左右翻页就能回看同一次搜索里的其他场次。
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-tickets.png" width="29%" alt="票根列表与即将观看的电影">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-records.webp" width="18%" alt="手机上《银河漫游》和《雾港来信》的票根，附影院、座位与票价">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-night.png" width="29%" alt="深色模式下的观影记录">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-fold.webp" width="36.7%" alt="折叠屏展开后的深色片库，一行并排展示五张海报">
   &nbsp;
-  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-year.png" width="28.7%" alt="年度报告预览">
+  <img src="https://raw.githubusercontent.com/Cinema-Journal-App/.github/main/profile/images/android-cover.webp" width="33.8%" alt="小折叠外屏票夹里的《银河漫游》海报和观影日期">
 </p>
-<p align="center"><sub>票根列表　 /　 深色模式　 /　 年度报告</sub></p>
+<p align="center"><sub>手机票根　 /　 折叠屏海报墙　 /　 外屏票夹</sub></p>
 
 - **记录**　手动录入，或从相机、相册、剪贴板和系统分享接收票根。默认用 ML Kit 在本机识别。启用云端识别后，每次发送前都可以确认或取消。
 - **回看**　按影院、城市、时间和制式筛选。沿地图查看去过的影院，按年比较花费、观影日历和重看次数。
