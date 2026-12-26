@@ -67,7 +67,7 @@ fun VenueScreen(page: Page, ui: JournalState, model: JournalModel) {
                         Text("这家影院已没有记录", Modifier.padding(24.dp), color = colors.muted)
                     }
                     page == Page.Location -> LocationPage(venue, desk.cities.find { it.name == venue.region }?.center, model, ui.busy)
-                    else -> VenueDetail(venue, library, model)
+                    else -> VenueDetail(venue, library, model, ui.posterColumns)
                 }
                 else -> Unit
             }
@@ -341,7 +341,7 @@ private fun Breakdown(title: String, values: List<Frequency>) {
 }
 
 @Composable
-private fun VenueDetail(v: Venue, library: Library, model: JournalModel) {
+private fun VenueDetail(v: Venue, library: Library, model: JournalModel, columns: PosterColumns) {
     var menu by remember { mutableStateOf(false) }
     ToolHeader("", model) {
         BarButton(BarSymbol.More, "整理影院", { menu = true }, Modifier.testTag("cinemaMenu"))
@@ -353,6 +353,13 @@ private fun VenueDetail(v: Venue, library: Library, model: JournalModel) {
             }
         }
     }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        VenueRecords(v, library, model, RecordGrid(maxWidth, LocalDensity.current.fontScale, columns))
+    }
+}
+
+@Composable
+private fun VenueRecords(v: Venue, library: Library, model: JournalModel, layout: RecordGrid) {
     val years = remember(v.ids, library) { v.ids.mapNotNull(library.byId::get).groupBy { it.viewingYear } }
     val grid = rememberLazyGridState()
     val destination = LocalTicketMotion.current?.destination?.current
@@ -363,15 +370,16 @@ private fun VenueDetail(v: Venue, library: Library, model: JournalModel) {
                 offset++ // 年份
                 val index = movies.indexOfFirst { it.id == destination }
                 if (index >= 0) {
-                    grid.scrollToItem(offset + index)
+                    grid.requestScrollToItem(offset + index)
                     break
                 }
                 offset += movies.size
             }
         }
     }
-    LazyVerticalGrid(GridCells.Adaptive(102.dp), Modifier.fillMaxSize().testTag("cinemaRecords"), state = grid,
-        contentPadding = PaddingValues(20.dp, 6.dp, 20.dp, 32.dp + bottomInset), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyVerticalGrid(GridCells.Fixed(layout.count), Modifier.fillMaxSize().testTag("cinemaRecords"), state = grid,
+        contentPadding = PaddingValues(layout.margin, 6.dp, layout.margin, 32.dp + bottomInset),
+        horizontalArrangement = Arrangement.spacedBy(layout.gap)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {

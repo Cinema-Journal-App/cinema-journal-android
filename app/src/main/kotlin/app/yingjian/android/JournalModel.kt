@@ -12,6 +12,7 @@ import app.yingjian.core.CancelCheck
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.core.content.edit
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,8 @@ data class SyncStatus(
 )
 enum class Appearance(val caption: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
 
+data class PosterColumns(val compact: Int = 0, val wide: Int = 0)
+
 data class Browsing(
     val ids: List<String>, val current: String, val origin: Page,
     val featured: String? = null, val initialId: String = current
@@ -42,7 +45,7 @@ data class Editing(
 )
 
 data class JournalState(
-    val appearance: Appearance, val tickets: Boolean,
+    val appearance: Appearance, val tickets: Boolean, val posterColumns: PosterColumns,
     val shelf: Shelf? = null, val busy: Boolean = false, val error: String? = null,
     val detail: Browsing? = null, val editing: Editing? = null,
     val undo: Deleted? = null, val returnTo: String? = null,
@@ -92,7 +95,8 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
     private val prefs = application.getSharedPreferences("journal", 0)
     private val flow = MutableStateFlow(JournalState(
         Appearance.entries.firstOrNull { it.name == prefs.getString("appearance", "") } ?: Appearance.System,
-        prefs.getBoolean("tickets", false)
+        prefs.getBoolean("tickets", false),
+        PosterColumns(prefs.getInt("posterColumns", 0), prefs.getInt("widePosterColumns", 0))
     ))
     val state = flow.asStateFlow()
     private var ui: JournalState
@@ -164,6 +168,12 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
         if (ui.busy) return
         store.display(ui.appearance, tickets)
         ui = ui.copy(tickets = tickets)
+    }
+
+    fun changePosterColumns(wide: Boolean, count: Int) {
+        val columns = ui.posterColumns
+        prefs.edit { putInt(if (wide) "widePosterColumns" else "posterColumns", count) }
+        ui = ui.copy(posterColumns = if (wide) columns.copy(wide = count) else columns.copy(compact = count))
     }
 
     fun find() {

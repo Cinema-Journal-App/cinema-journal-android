@@ -1,7 +1,9 @@
 package app.yingjian.android
 
+import androidx.compose.animation.core.EaseInCubic
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -14,6 +16,8 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazePerformanceMode
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurDefaults
 import dev.chrisbanes.haze.blur.HazeBlurStyle
@@ -22,6 +26,35 @@ import dev.chrisbanes.haze.blur.hazeBlur
 internal val LocalContentBackdrop = staticCompositionLocalOf<HazeState?> { null }
 
 enum class FrostKind { ThinPaper, PaperTint, Toolbar, DarkStage, DeepPageNumber, Menu }
+
+// 列表在字标下方保持虚化，向下逐渐露出清晰的票根和海报。
+@Composable
+internal fun Modifier.frostedHeader(source: HazeState): Modifier {
+    val paper = colors.paper
+    val blur = HazeBlurDefaults.isBlurEnabledByDefault()
+    val glass = if (blur) {
+        val style = remember(paper) {
+            HazeBlurStyle {
+                backgroundColor(paper)
+                blurRadius(18.dp)
+                noiseFactor(0f)
+                progressive(HazeProgressive.verticalGradient(easing = EaseInCubic, startIntensity = 1f, endIntensity = 0f))
+                // 下沿逐渐切回原图，避免降采样的纹理和清晰海报之间出现横线。
+                mask(Brush.verticalGradient(.84f to Color.Black, 1f to Color.Transparent))
+            }
+        }
+        hazeBlur(HazeInput.Sources(source), style, performanceMode = HazePerformanceMode.Performance,
+            expandLayerBounds = false)
+    } else this
+    val shade = remember(paper, blur) {
+        Brush.verticalGradient(
+            0f to paper, .50f to paper.copy(if (blur) .87f else .98f),
+            .70f to paper.copy(if (blur) .80f else .92f),
+            .80f to paper.copy(.65f), .92f to paper.copy(.25f), 1f to paper.copy(0f)
+        )
+    }
+    return glass.background(shade)
+}
 
 fun Modifier.frostedSurface(
     kind: FrostKind,

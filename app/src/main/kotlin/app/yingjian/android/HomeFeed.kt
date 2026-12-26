@@ -22,6 +22,32 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+internal class RecordGrid(width: Dp, fontScale: Float, columns: PosterColumns, tickets: Boolean = false) {
+    val wide = width >= 600.dp
+    val narrow = width < 320.dp
+    val margin = if (narrow) 10.dp else 16.dp
+    val gap = if (narrow) 10.dp else if (tickets || wide) 18.dp else 14.dp
+    private val content = width - margin * 2
+    private val scale = fontScale.coerceAtLeast(1f)
+    private fun capacity(min: Dp) = ((content + gap) / (min * scale + gap)).toInt().coerceAtLeast(1)
+
+    // 自动列数按字号调整断点，避免跨过断点时因边距或间距增大反而少排一列。
+    val automatic = when {
+        width < 200.dp * scale -> 1
+        width < 320.dp * scale -> 2
+        width < 600.dp * scale -> 3
+        else -> maxOf(4, capacity(150.dp))
+    }
+    val preferred = if (wide) columns.wide else columns.compact
+    val limit = capacity(if (wide) 84.dp else 70.dp)
+    val count = when {
+        tickets -> ticketColumns(content, gap, scale)
+        preferred == 0 -> automatic
+        else -> minOf(preferred, limit)
+    }
+    val tileWidth = (content + gap) / count - gap
+}
+
 data class FeedRow(val key: String, val year: YearBlock, val films: List<Film>)
 data class MonthMark(val year: Int, val month: Int, val row: Int, val target: Int)
 

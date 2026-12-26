@@ -247,7 +247,6 @@ private class HomeLayer {
         ui: JournalState, model: JournalModel, bar: BarSlot, active: Boolean, reduced: Boolean,
         featured: String?, request: (Film) -> Unit, aboveFeed: @Composable BoxScope.() -> Unit
     ) {
-        val shelf = ui.shelf ?: return
         CompositionLocalProvider(
             LocalTicketMotion provides if (reduced) null else motion,
             LocalBarSlot provides bar
@@ -256,7 +255,7 @@ private class HomeLayer {
                 .then(if (active || preview) Modifier else Modifier.clearAndSetSemantics {})
                 .pageInput(Page.Home, model)) {
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                    Home(model, shelf, ui.sync, ui.appearance, ui.tickets, ui.returnTo, featured, reduced || !active, request, aboveFeed)
+                    Home(model, ui, featured, reduced || !active, request, aboveFeed)
                 }
             }
         }

@@ -1354,7 +1354,10 @@ class PredictiveBackTest {
         click("more")
         click("layout-tickets")
         val feed = node("feed")
-        feed.performScrollToIndex(6)
+        val width = feed.getUnclippedBoundsInRoot().run { right - left }
+        val columns = ticketColumns(width - 32.dp, 18.dp, app.resources.configuration.fontScale.coerceAtLeast(1f))
+        val rows = HomeFeed(model.state.value.shelf!!.library, columns)
+        feed.performScrollToIndex(rows.index.getValue("p04"))
         settle()
         val root = compose.onRoot()
         val size = root.fetchSemanticsNode().size

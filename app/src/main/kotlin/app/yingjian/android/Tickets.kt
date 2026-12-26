@@ -32,6 +32,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
@@ -183,6 +184,14 @@ internal fun TicketCover(film: Film, modifier: Modifier, badge: Modifier = Modif
     }
 }
 
+private val ticketWidth = 380.dp
+
+// 展开的大折叠每张横票留出 300 dp 即可并排，三列起仍按完整票宽排版。
+internal fun ticketColumns(contentWidth: Dp, gap: Dp, scale: Float): Int {
+    if (contentWidth < 300.dp * 2 * scale + gap) return 1
+    return ((contentWidth + gap) / (ticketWidth * scale + gap)).toInt().coerceAtLeast(2)
+}
+
 @Composable
 fun TicketCard(
     film: Film, wide: Boolean, tileWidth: Dp, modifier: Modifier,
@@ -190,11 +199,13 @@ fun TicketCard(
 ) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val narrow = tileWidth < 268.dp
-    val stub = (tileWidth * .16f).coerceIn(if (narrow) 35.dp else 48.dp, 64.dp)
+    val compact = wide && tileWidth < ticketWidth * scale
+    val stub = if (compact) 52.dp else (tileWidth * .16f).coerceIn(if (narrow) 35.dp else 48.dp, 64.dp)
     val cover = minOf(tileWidth / (if (narrow) 3.55f else 3f), if (wide) 131.dp else 120.dp)
-    val detailsWidth = tileWidth - stub - cover - 24.dp
+    val inset = if (narrow || compact) 8.dp else 12.dp
+    val detailsWidth = tileWidth - stub - cover - inset * 2
     val separatePrice = !narrow && film.record.price != null && detailsWidth < 104.dp * scale
-    val height = (if (wide) 196.dp else if (narrow) 154.dp else 188.dp) + 143.dp * (scale - 1f) +
+    val height = (if (wide && !compact) 196.dp else if (narrow) 154.dp else 188.dp) + 143.dp * (scale - 1f) +
         (if (separatePrice) 22.dp * scale else 0.dp)
     val rec = film.record
     val interaction = remember { MutableInteractionSource() }
@@ -213,7 +224,7 @@ fun TicketCard(
         TicketCover(film, Modifier.fillMaxHeight().width(cover)
             .posterFlight(film.id, sourceCorner = colors.sideTicket, endCorner = 0.dp))
         Column(Modifier.fillMaxHeight().weight(1f)
-            .padding(horizontal = if (narrow) 8.dp else 12.dp, vertical = if (narrow) 9.dp else 14.dp)) {
+            .padding(horizontal = inset, vertical = if (narrow) 9.dp else 14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 if (detailsWidth >= 191.dp * scale) Eyebrow("ADMIT ONE", colors.accent)
                 Text(film.fullDate.substringBefore(' '), color = colors.muted, fontSize = 11.sp, lineHeight = 14.sp,
@@ -223,12 +234,15 @@ fun TicketCard(
             Text(rec.title, color = colors.ink, fontSize = if (narrow) 16.sp else colors.ticketTitle,
                 lineHeight = if (narrow) 19.sp else 23.sp,
                 letterSpacing = 0.sp, fontWeight = FontWeight.Bold, maxLines = 2,
-                style = androidx.compose.ui.text.TextStyle(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
+                style = TextStyle(lineBreak = LineBreak.Heading),
+                autoSize = if (compact) TextAutoSize.StepBased(16.sp, colors.ticketTitle) else null,
                 overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.weight(1f))
             if (rec.cinema.isNotBlank()) Text(rec.cinema, color = colors.ink, fontSize = 13.sp, lineHeight = 16.sp,
-                fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                style = TextStyle(lineBreak = LineBreak.Heading),
+                fontWeight = FontWeight.Medium, maxLines = if (compact) 2 else 1, overflow = TextOverflow.Ellipsis)
             if (film.placeLine.isNotBlank()) Text(film.placeLine, Modifier.padding(top = 3.dp), color = colors.muted,
+                autoSize = if (compact) TextAutoSize.StepBased(10.sp, 12.sp) else null,
                 fontSize = 12.sp, letterSpacing = 0.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             Spacer(Modifier.height(10.dp))
             if (narrow) {

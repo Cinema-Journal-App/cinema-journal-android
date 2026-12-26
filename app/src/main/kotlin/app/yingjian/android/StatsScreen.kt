@@ -25,10 +25,9 @@ import kotlin.math.*
 @Composable
 fun VisitsScreen(ui: JournalState, model: JournalModel) {
     val group = remember { ui.visits } ?: return
-    val library = ui.shelf?.library ?: return
     Column(Modifier.fillMaxSize().background(colors.paper)) {
         ToolHeader(group.title, model)
-        ResultGrid(Results(group.ids, emptyList()), library, ui.tickets, model, null)
+        ResultGrid(Results(group.ids, emptyList()), ui, model, null)
     }
 }
 

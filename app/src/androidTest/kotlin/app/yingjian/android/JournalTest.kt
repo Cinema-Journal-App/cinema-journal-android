@@ -1,9 +1,12 @@
 package app.yingjian.android
 
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
+import androidx.core.view.updateLayoutParams
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
@@ -61,6 +64,123 @@ class JournalTest {
         compose.onNodeWithText("浅色").assertIsSelected()
         click("settings")
         shown("panelDone").assertIsDisplayed()
+    }
+
+    @Test fun posterColumnsFollowAvailableWidthAndTextSize() {
+        fun auto(width: Int, scale: Float = 1f) = RecordGrid(width.dp, scale, PosterColumns()).count
+        assertEquals(2, auto(280))
+        assertEquals(3, auto(320))
+        assertEquals(3, auto(500))
+        assertEquals(3, auto(599))
+        assertEquals(4, auto(600))
+        assertEquals(3, auto(600, 1.5f))
+        assertEquals(4, auto(697))
+        assertEquals(3, auto(697, 1.3f))
+        assertEquals(6, auto(1024))
+
+        val choices = PosterColumns(compact = 4, wide = 6)
+        assertEquals(4, RecordGrid(390.dp, 1f, choices).count)
+        assertEquals(3, RecordGrid(390.dp, 1.3f, choices).count)
+        assertEquals(6, RecordGrid(697.dp, 1f, choices).count)
+        assertEquals(2, RecordGrid(697.dp, 1f, choices, tickets = true).count)
+    }
+
+    @Test fun posterColumnsSwitchWithTheFeedWidthAndPersistSeparately() {
+        launch(sample)
+        val feed = shown("feed")
+        val width = feed.getUnclippedBoundsInRoot().run { right - left }
+        Assume.assumeTrue(width >= 600.dp && app.resources.configuration.fontScale <= 1.1f)
+        fun resize(compact: Boolean) {
+            // 只改变内容区域，窗口仍然是宽屏。
+            scenario!!.onActivity { activity ->
+                val host = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+                host.updateLayoutParams {
+                    this.width = if (compact) (500 * host.resources.displayMetrics.density).toInt()
+                        else ViewGroup.LayoutParams.MATCH_PARENT
+                }
+            }
+            compose.waitForIdle()
+        }
+        fun choose(from: Int, to: Int) {
+            click("more")
+            click("posterColumns")
+            shown("posterColumns-$from").assertIsSelected()
+            click("posterColumns-$to")
+            gone("posterColumns-$to")
+        }
+        fun checkRow(columns: Int, search: Boolean = false) {
+            val prefix = if (search) "result" else "film"
+            val list = if (search) shown("results") else feed
+            if (!search) list.performScrollToIndex(3)
+            val viewport = list.fetchSemanticsNode().boundsInRoot
+            val first = shown("$prefix-p01").fetchSemanticsNode().boundsInRoot
+            val last = shown("$prefix-p0$columns").fetchSemanticsNode().boundsInRoot
+            assertEquals(first.top, last.top, 1f)
+            assertEquals(first.left - viewport.left, viewport.right - last.right, 1f)
+        }
+        choose(0, 5)
+        checkRow(5)
+        resize(true)
+        checkRow(3)
+        choose(0, 2)
+        checkRow(2)
+        feed.performScrollToIndex(7)
+        val before = shown("film-p09").fetchSemanticsNode().boundsInRoot.top
+        resize(false)
+        shown("film-p09").assertIsDisplayed()
+        resize(true)
+        assertEquals(before, shown("film-p09").fetchSemanticsNode().boundsInRoot.top, 1f)
+        resize(false)
+        checkRow(5)
+        launch()
+        checkRow(5)
+        resize(true)
+        checkRow(2)
+        choose(2, 0)
+        checkRow(3)
+        resize(false)
+        click("search")
+        click("filter-年份")
+        click("choose-2026 年")
+        checkRow(5, search = true)
+    }
+
+    @Test fun ticketColumnsRespectWindowAndTextSize() {
+        fun columns(width: Int, scale: Float = 1f) = ticketColumns(width.dp - 32.dp, 18.dp, scale)
+        assertEquals(1, columns(649))
+        assertEquals(2, columns(650))
+        assertEquals(2, columns(697))
+        assertEquals(1, columns(697, 1.3f))
+        assertEquals(2, columns(1024))
+        assertEquals(3, columns(1208))
+    }
+
+    @Test fun twoColumnTicketsKeepTheirOrderInHomeAndSearch() {
+        prefs.edit().putBoolean("tickets", true).commit()
+        launch(sample)
+        val feed = shown("feed")
+        val width = feed.getUnclippedBoundsInRoot().run { right - left }
+        val scale = app.resources.configuration.fontScale.coerceAtLeast(1f)
+        Assume.assumeTrue(ticketColumns(width - 32.dp, 18.dp, scale) == 2)
+        val viewport = feed.fetchSemanticsNode().boundsInRoot
+        fun checkPair(prefix: String) {
+            val first = shown("$prefix-p01").fetchSemanticsNode().boundsInRoot
+            val second = shown("$prefix-p02").fetchSemanticsNode().boundsInRoot
+            assertEquals(first.top, second.top, 1f)
+            assertTrue(first.right < second.left)
+            assertEquals(first.width, second.width, 1f)
+            assertEquals(first.left - viewport.left, viewport.right - second.right, 1f)
+        }
+        feed.performScrollToIndex(3)
+        checkPair("film")
+        click("film-p02")
+        shown("pageNumber").assertTextEquals("2 / 36")
+        compose.onNodeWithContentDescription("返回").performClick()
+        checkPair("film")
+        click("search")
+        click("filter-年份")
+        click("choose-2026 年")
+        checkPair("result")
     }
 
     @Test fun monthMenuAndSpokenTicketFields() {

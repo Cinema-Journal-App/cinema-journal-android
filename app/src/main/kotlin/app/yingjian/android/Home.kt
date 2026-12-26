@@ -121,27 +121,60 @@ private fun AppearancePicker(current: Appearance, choose: (Appearance) -> Unit) 
     }
 }
 
+private enum class HomeSubmenu { Years, Columns }
+
+@Composable
+private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Unit) {
+    DropdownMenuItem({ Text(if (grid.wide) "宽屏海报列数" else "窄屏海报列数") }, back,
+        leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp).semantics { contentDescription = "返回" }) })
+    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+    val choices = if (grid.wide) 3..8 else 2..4
+    for (count in listOf(0) + choices) {
+        val selected = grid.preferred == count
+        if (count > grid.limit && !selected) continue
+        val label = when {
+            count == 0 -> "自动 · ${grid.automatic} 列"
+            count > grid.limit -> "$count 列 · 当前 ${grid.limit} 列"
+            else -> "$count 列"
+        }
+        DropdownMenuItem({ Text(label) }, { choose(count) },
+            Modifier.testTag("posterColumns-$count").semantics { this.selected = selected },
+            trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
+    }
+    Text("窄屏和宽屏分别设置", Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        fontSize = 12.sp, color = colors.ink.copy(.85f))
+}
+
 @Composable
 private fun TopControls(
-    model: JournalModel, library: Library, sync: SyncStatus, appearance: Appearance, ticketLayout: Boolean,
+    model: JournalModel, state: State<JournalState>, grid: RecordGrid,
     showTitle: Boolean, jumpTo: (Int) -> Unit
 ) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
-    val filled = library.items.isNotEmpty()
     JournalBar(wordmark = showTitle) {
+        val ui = state.value
+        val library = ui.shelf?.library ?: return@JournalBar
+        val filled = library.items.isNotEmpty()
         if (filled) {
             BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"))
         }
         BarGroup(Modifier.align(Alignment.CenterEnd)) {
             if (filled) BarButton(BarSymbol.Search, "搜索与筛选", model::find, Modifier.testTag("search"), grouped = true)
-            SyncAction(sync, model)
+            SyncAction(ui.sync, model)
             Box {
                 BarButton(BarSymbol.More, "更多", { expanded = true }, Modifier.testTag("more"), grouped = true)
                 JournalMenu(expanded, { expanded = false }, Modifier.widthIn(min = 228.dp)) {
-                    var years by remember { mutableStateOf(false) }
-                    if (years) {
-                        DropdownMenuItem({ Text("返回") }, { years = false },
+                    var submenu by remember { mutableStateOf<HomeSubmenu?>(null) }
+                    if (submenu == HomeSubmenu.Columns) {
+                        ColumnPicker(grid, { submenu = null }) { count ->
+                            model.changePosterColumns(grid.wide, count)
+                            expanded = false
+                        }
+                        return@JournalMenu
+                    }
+                    if (submenu == HomeSubmenu.Years) {
+                        DropdownMenuItem({ Text("返回") }, { submenu = null },
                             leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp)) })
                         DropdownMenuItem({ Text("回到顶部") }, { expanded = false; jumpTo(0) })
                         for (section in library.sections) {
@@ -152,7 +185,7 @@ private fun TopControls(
                     }
                     if (filled) {
                         for (tickets in listOf(false, true)) {
-                            val selected = tickets == ticketLayout
+                            val selected = tickets == ui.tickets
                             val name = if (tickets) "票根卡片" else "海报墙"
                             DropdownMenuItem({ Text(name) }, {
                                 expanded = false
@@ -162,7 +195,18 @@ private fun TopControls(
                                 leadingIcon = { (if (tickets) BarSymbol.Ticket else BarSymbol.Grid).Draw(Modifier.size(20.dp)) },
                                 trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
                         }
-                        DropdownMenuItem({ Text("跳转年份") }, { years = true },
+                        if (!ui.tickets) {
+                            DropdownMenuItem({ Text("海报列数") }, { submenu = HomeSubmenu.Columns },
+                                Modifier.testTag("posterColumns"),
+                                leadingIcon = { BarSymbol.Columns.Draw(Modifier.size(20.dp)) },
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(if (grid.preferred == 0) "自动" else "${grid.count} 列", color = colors.ink.copy(.85f), fontSize = 13.sp)
+                                        Chevron(colors.ink.copy(.75f), Modifier.size(10.dp))
+                                    }
+                                })
+                        }
+                        DropdownMenuItem({ Text("跳转年份") }, { submenu = HomeSubmenu.Years },
                             Modifier.testTag("jumpYear"), leadingIcon = { BarSymbol.Calendar.Draw(Modifier.size(20.dp)) },
                             trailingIcon = { Chevron(colors.muted, Modifier.size(10.dp)) })
                         HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
@@ -186,7 +230,7 @@ private fun TopControls(
                     DropdownMenuItem(text = { Text("设置") }, modifier = Modifier.testTag("settings"),
                         leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(21.dp), tint = colors.ink) },
                         onClick = { expanded = false; model.panel(Page.Settings) })
-                    AppearancePicker(appearance) { expanded = false; model.changeTheme(it) }
+                    AppearancePicker(ui.appearance) { expanded = false; model.changeTheme(it) }
                     HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
                     DropdownMenuItem(text = { Text("新增记录") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = colors.ink) },
                         onClick = { expanded = false; model.edit() })
@@ -306,51 +350,57 @@ private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, mode
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun Home(
-    model: JournalModel, shelf: Shelf, sync: SyncStatus, appearance: Appearance, tickets: Boolean,
-    returnTo: String?, featured: String?, reducedMotion: Boolean, confirmDelete: (Film) -> Unit,
+    model: JournalModel, ui: JournalState, featured: String?, reducedMotion: Boolean, confirmDelete: (Film) -> Unit,
     aboveFeed: @Composable BoxScope.() -> Unit
 ) {
+    val shelf = ui.shelf ?: return
     val library = shelf.library
+    val tickets = ui.tickets
+    val sync = ui.sync
+    val returnTo = ui.returnTo
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val showTitle by remember { derivedStateOf { list.firstVisibleItemIndex >= 2 } }
     var anchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var previousColumns by rememberSaveable { mutableIntStateOf(0) }
     var actions by remember { mutableStateOf<Film?>(null) }
-    // 首页与窗口顶栏在同一次组合中更新，返回时按钮直接使用当前片库和同步配置。
-    val sides = WindowInsets.safeDrawing.asPaddingValues()
-    val direction = LocalLayoutDirection.current
-    val window = LocalWindowInfo.current.containerSize
-    val maxWidth = with(LocalDensity.current) { window.width.toDp() } -
-        sides.calculateLeftPadding(direction) - sides.calculateRightPadding(direction)
-    Box(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 600.dp
-        val inlineTotals = maxWidth >= 600.dp * LocalDensity.current.fontScale
-        val narrow = maxWidth < 320.dp
-        val margin = if (narrow) 10.dp else 16.dp
-        val gap = if (narrow) 10.dp else if (tickets || wide) 18.dp else 14.dp
-        val min = (if (tickets) 380.dp else if (wide) 150.dp else if (narrow) 84.dp else 104.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val count = if (tickets && !wide) 1 else ((maxWidth - margin * 2 + gap)/(min + gap)).toInt().coerceAtLeast(1)
-        val tileWidth = (maxWidth - margin * 2 + gap) / count - gap
+    // 窗口顶栏在首页测量前就会显示，返回时直接读取最新的片库和同步配置。
+    val latest = rememberUpdatedState(ui)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val fontScale = LocalDensity.current.fontScale
+        val grid = RecordGrid(maxWidth, fontScale, ui.posterColumns, tickets)
+        val wide = grid.wide
+        val inlineTotals = maxWidth >= 600.dp * fontScale
+        val narrow = grid.narrow
+        val margin = grid.margin
+        val count = grid.count
         val feed = remember(shelf, count) { HomeFeed(library, count) }
         // 预览期间列表保持原位，提交返回后才滚动到当前场次。
         val motion = LocalTicketMotion.current
         val destination = motion?.destination
         val registry = LocalDetailExit.current
+        val window = LocalWindowInfo.current.containerSize
         LaunchedEffect(feed, returnTo) {
             val saved = returnTo ?: anchor
             val row = feed.index[saved]
+            val regroup = previousColumns != count && returnTo == null
+            previousColumns = count
             // 同一场次既可能出现在轮播，也可能在几屏外的列表里。保留仍在屏幕上的入口。
             val visible = list.layoutInfo.visibleItemsInfo
             val keepHero = returnTo != null && returnTo == featured && visible.any { it.key == "hero" } &&
                 (motion == null || registry?.sources?.get(sourcePosterWindowKey(Page.Home, returnTo, true))
                     ?.rect?.overlaps(Rect(Offset.Zero, window.toSize())) == true)
-            if (!keepHero && row != null && visible.none { it.index == row }) {
-                list.scrollToItem(row)
+            if (!keepHero && row != null && (regroup || visible.none { it.index == row })) {
+                // 换列发生在测量期间，让新行在本次排版时直接定位到原场次。
+                list.requestScrollToItem(row)
             }
             returnTo?.let(model::returned)
             snapshotFlow { list.firstVisibleItemIndex }.collect { top ->
-                anchor = if (top < 2) null else feed.rows.getOrNull(top - 2)?.films?.firstOrNull()?.id
-                    ?: feed.rows.getOrNull(top - 1)?.films?.firstOrNull()?.id
+                // 展开后原场次可能移到行中，再次合上时仍以它为准。
+                if (feed.index[anchor] != top) {
+                    anchor = if (top < 2) null else feed.rows.getOrNull(top - 2)?.films?.firstOrNull()?.id
+                        ?: feed.rows.getOrNull(top - 1)?.films?.firstOrNull()?.id
+                }
             }
         }
         val header = topInset + barHeight
@@ -380,12 +430,12 @@ fun Home(
                                     } else {
                                         val first = row.films.first().id == library.items[row.year.start].id
                                         Row(Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = if (first) 0.dp else if (narrow) 12.dp else if (tickets) 18.dp else 22.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                            horizontalArrangement = Arrangement.spacedBy(grid.gap)) {
                                             row.films.forEach { film ->
                                                 val tile = Modifier.weight(1f).testTag("film-${film.id}")
                                                 val open = { model.open(film.id) }
                                                 val manage = { actions = film }
-                                                if (tickets) TicketCard(film, wide, tileWidth, tile, manage, open)
+                                                if (tickets) TicketCard(film, wide, grid.tileWidth, tile, manage, open)
                                                 else PosterTile(film, tile.combinedClickable(onLongClickLabel = "管理场次",
                                                     onLongClick = manage, onClickLabel = "查看场次", onClick = open), reducedMotion)
                                             }
@@ -404,22 +454,20 @@ fun Home(
                 aboveFeed()
             }
             val paper = colors.paper
-            val wordmarkFits = maxWidth >= 352.dp + 112.dp * LocalDensity.current.fontScale
-            // 宽屏中央的字标直接落在纸面上。两侧按钮仍从下方列表取样。
-            val shade = if (wordmarkFits) Brush.verticalGradient(
-                0f to paper, .82f to paper.copy(.97f), 1f to paper.copy(0f)
-            ) else Brush.verticalGradient(
+            val wordmarkFits = maxWidth >= 352.dp + 112.dp * fontScale
+            val shade = if (wordmarkFits) Modifier.frostedHeader(backdrop) else Modifier.background(Brush.verticalGradient(
                 0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)
-            )
-            Box(Modifier.fillMaxWidth().background(shade).padding(top = topInset, bottom = 8.dp)) {
-                TopControls(model, library, sync, appearance, tickets, showTitle && wordmarkFits) { year ->
+            ))
+            Box(Modifier.fillMaxWidth().then(shade).padding(top = topInset, bottom = if (wordmarkFits) 14.dp else 8.dp)) {
+                TopControls(model, latest, grid, showTitle && wordmarkFits) { year ->
                     scope.launch { list.scrollToItem(feed.headers[year] ?: 0) }
                 }
             }
             if (library.items.isNotEmpty() && !narrow) {
                 Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
                 var choices by remember { mutableStateOf(false) }
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = bottomInset + 16.dp)) {
+                val addEnd = if (tickets && count > 1) margin else 20.dp
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = addEnd, bottom = bottomInset + 16.dp)) {
                     AddRecordButton({ model.edit() }, { choices = true })
                     JournalMenu(choices, { choices = false }) {
                         DropdownMenuItem(text = { Text("从相册识票") }, modifier = Modifier.testTag("quickAlbum"),

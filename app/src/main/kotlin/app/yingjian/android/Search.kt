@@ -228,30 +228,29 @@ fun SearchScreen(ui: JournalState, model: JournalModel) {
                     }
                 }
             }
-            else -> ResultGrid(results, library, ui.tickets, model, f)
+            else -> ResultGrid(results, ui, model, f)
         }
     }
 }
 
 @Composable
-internal fun ResultGrid(results: Results, library: Library, tickets: Boolean, model: JournalModel, filter: SearchFilter?) {
+internal fun ResultGrid(results: Results, ui: JournalState, model: JournalModel, filter: SearchFilter?) {
+    val library = ui.shelf?.library ?: return
+    val tickets = ui.tickets
     val manager = LocalFocusManager.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 600.dp
-        val gap = if (tickets || wide) 18.dp else 14.dp
-        val min = (if (tickets) 380.dp else if (wide) 150.dp else 104.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
-        val count = if (tickets && !wide) 1 else ((maxWidth - 32.dp + gap)/(min + gap)).toInt().coerceAtLeast(1)
-        val tileWidth = (maxWidth - 32.dp + gap) / count - gap
+        val layout = RecordGrid(maxWidth, LocalDensity.current.fontScale, ui.posterColumns, tickets)
         val grid = rememberLazyGridState()
         var previous by remember { mutableStateOf(filter) }
         LaunchedEffect(filter) {
-            if (previous != filter) { grid.scrollToItem(0); previous = filter }
+            if (previous != filter) { grid.requestScrollToItem(0); previous = filter }
         }
         LaunchedEffect(grid) { snapshotFlow { grid.isScrollInProgress }.collect { if (it) manager.clearFocus() } }
         val ids = remember(results, library) { results.ids.filter { it in library.byId } }
         // 详情预览期间结果网格保持原位，仅提交返回后按 returnTo 恢复落点。
-        LazyVerticalGrid(GridCells.Fixed(count), state = grid, modifier = Modifier.fillMaxSize().testTag("results"),
-            horizontalArrangement = Arrangement.spacedBy(gap), contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 68.dp + bottomInset)) {
+        LazyVerticalGrid(GridCells.Fixed(layout.count), state = grid, modifier = Modifier.fillMaxSize().testTag("results"),
+            horizontalArrangement = Arrangement.spacedBy(layout.gap),
+            contentPadding = PaddingValues(layout.margin, 14.dp, layout.margin, 68.dp + bottomInset)) {
             if (results.cinemas.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Eyebrow("影院")
@@ -288,7 +287,7 @@ internal fun ResultGrid(results: Results, library: Library, tickets: Boolean, mo
                     manager.clearFocus()
                     model.openResult(id, ids)
                 }
-                if (tickets) TicketCard(film, wide, tileWidth, tile, onClick = open)
+                if (tickets) TicketCard(film, layout.wide, layout.tileWidth, tile, onClick = open)
                 else PosterTile(film, tile.clickable(onClickLabel = "查看场次", onClick = open))
             }
         }
