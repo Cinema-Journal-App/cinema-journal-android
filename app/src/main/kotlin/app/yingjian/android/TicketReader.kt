@@ -7,6 +7,7 @@ import app.yingjian.demo.OkHttpTransport
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import java.io.ByteArrayOutputStream
@@ -18,6 +19,7 @@ import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.abs
 import kotlin.math.ceil
 
 @Serializable data class CinemaAdvice(val kind: String, val name: String)
@@ -33,19 +35,60 @@ private fun codes(image: Bitmap): List<Rect> = BarcodeScanning.getClient().use {
     Tasks.await(scanner.process(InputImage.fromBitmap(image, 0))).map { requireNotNull(it.boundingBox) }
 }
 
-private fun lines(image: Bitmap): String {
-    val recognized = JSONArray()
-    TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()).use { reader ->
-        val lines = Tasks.await(reader.process(InputImage.fromBitmap(image, 0))).textBlocks.flatMap { it.lines }
-        // 识票取文字区域的上边缘为原点，拍纸票时上方的桌面不参与片名位置判断。
-        val top = lines.mapNotNull { it.boundingBox?.top }.minOrNull() ?: 0
-        for (line in lines) {
-            val box = line.boundingBox ?: continue
-            recognized.put(JSONObject().put("text", line.text)
-                .put("x", box.left).put("y", box.top - top).put("width", box.width()).put("height", box.height()))
-        }
+private fun lineBoxes(lines: List<Text.Line>): JSONArray {
+    // 识票取文字区域的上边缘为原点，拍纸票时上方的桌面不参与片名位置判断。
+    val top = lines.mapNotNull { it.boundingBox?.top }.minOrNull() ?: 0
+    val boxes = JSONArray()
+    for (line in lines) {
+        val box = line.boundingBox ?: continue
+        boxes.put(JSONObject().put("text", line.text.trim())
+            .put("x", box.left).put("y", box.top - top).put("width", box.width()).put("height", box.height()))
     }
-    return recognized.toString()
+    return boxes
+}
+
+private fun lines(image: Bitmap): String {
+    TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()).use { reader ->
+        fun recognize(bitmap: Bitmap) = Tasks.await(reader.process(InputImage.fromBitmap(bitmap, 0)))
+            .textBlocks.flatMap { it.lines }.filter { it.boundingBox != null && it.text.isNotBlank() }
+        val original = recognize(image)
+        // 长行角度的中位数不易受竖排副券干扰。另建位图，留档和遮码仍用原图坐标。
+        val angles = original.filter { it.text.length >= 4 }.map { it.angle }.sorted()
+        val angle = if (angles.size >= 3) angles[angles.size / 2] else 0f
+        val area = Rect()
+        original.forEach { area.union(it.boundingBox!!) }
+        // 远拍的小票优先裁去桌面。大角度斜拍时保留整张画面，避免切掉漏读的边角。
+        val crop = area.width() * area.height() < image.width * image.height / 3 && abs(angle) < 15f
+        if (abs(angle) > 4f || (crop && abs(angle) > 1f)) {
+            if (crop) {
+                area.inset(-64, -64)
+                area.intersect(0, 0, image.width, image.height)
+            } else {
+                area.set(0, 0, image.width, image.height)
+            }
+            val english = original.any { it.text.startsWith("House:", true) } &&
+                original.any { it.text.startsWith("Seat:", true) }
+            val matrix = Matrix().apply {
+                setRotate(-angle)
+                if (english) {
+                    val scale = minOf(1.55f, 2800f / maxOf(area.width(), area.height()))
+                    postScale(scale, scale)
+                }
+            }
+            var upright: Bitmap? = null
+            try {
+                upright = Bitmap.createBitmap(image, area.left, area.top, area.width(), area.height(), matrix, true)
+                val aligned = recognize(upright)
+                if (aligned.isNotEmpty()) {
+                    return JSONObject().put("original", JSONArray(original.map { it.text.trim() }))
+                        .put("aligned", lineBoxes(aligned)).toString()
+                }
+            } catch (_: Exception) {
+                // 重读失败时仍能用第一次识别的文字。
+            } finally { upright?.recycle() }
+        }
+        return lineBoxes(original).toString()
+    }
 }
 
 internal fun coverCodes(bitmap: Bitmap, boxes: List<Rect>, color: Int) {

@@ -335,6 +335,30 @@ class TicketTest {
         }
     }
 
+    @Test fun tiltedTicketKeepsTheOriginalAndReadsTheScreening() {
+        start()
+        val paper = uprightTicket(ticket("camera"))
+        val matrix = Matrix().apply { setRotate(18f) }
+        val tilted = Bitmap.createBitmap(paper, 0, 0, paper.width, paper.height, matrix, true)
+        paper.recycle()
+        val shelf = state.shelf!!
+        val previous = tilted.copy(Bitmap.Config.ARGB_8888, false)
+        try {
+            val scan = runBlocking(Dispatchers.IO) {
+                TicketReader().read(tilted, shelf.library, shelf.options.providers, model.settings,
+                    model.keys, "[]", approveUpload = { error("本机识别不应询问上传") }) {}
+            }
+            assertEquals("local", scan.review.source)
+            assertEquals("2026.10.08", scan.review.fields["date"])
+            assertEquals("3号厅", scan.review.fields["hall"])
+            assertEquals("6排9座", scan.review.fields["seat"])
+            assertTrue(tilted.sameAs(previous))
+        } finally {
+            previous.recycle()
+            tilted.recycle()
+        }
+    }
+
     @Test fun centeredPaperTicketUsesTheTextAreaForTitle() {
         start()
         click("add")
