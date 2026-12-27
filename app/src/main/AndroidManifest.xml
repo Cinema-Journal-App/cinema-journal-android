@@ -16,6 +16,7 @@
         android:icon="@mipmap/yingjian"
         android:theme="@style/Theme.Yingjian">
         <property android:name="miui.continuity.policy" android:value="5" />
+        <meta-data android:name="miui.supportAppContinuity" android:value="true" />
         <property android:name="android.window.PROPERTY_COMPAT_ALLOW_SMALL_COVER_SCREEN" android:value="1" />
         <meta-data android:name="com.motorola.allow_activities_on_small_external_display" android:value="true" />
         <provider android:name="androidx.core.content.FileProvider"
