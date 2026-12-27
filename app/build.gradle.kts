@@ -27,8 +27,8 @@ android {
         applicationId = "app.yingjian.android"
         minSdk = 24
         targetSdk = 36
-        versionCode = 20
-        versionName = "0.2.12"
+        versionCode = 21
+        versionName = "0.2.13"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

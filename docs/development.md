@@ -23,7 +23,7 @@ python3 scripts/render-privacy.py > ../movie-tracker/public/privacy-android.html
 
 ## 实现
 
-- `SystemBars.kt` 按窗口切换系统栏图标和放映全屏状态。首页、详情和地图的背景延伸到边缘，交互控件避开挖孔和系统栏。滚动区把底部留白放在内容末尾，软键盘由导航容器统一避让。地图按工具栏和系统栏内侧的范围放置标记。拖到边缘时，引线指向实际位置。
+- `SystemBars.kt` 按窗口切换系统栏图标和放映全屏状态。首页、详情和地图的背景延伸到边缘，交互控件避开挖孔和系统栏。滚动区把底部留白放在内容末尾，软键盘由导航容器统一避让。
 - `app/src/main/kotlin/app/yingjian/android` 中，`MainActivity` 使用 Navigation 3 和生命周期感知的 StateFlow。`JournalModel` 持有浏览范围、编辑草稿和 6 秒撤销状态。`LibraryStore` 在后台准备片库，先写应用私有目录的 `files/snapshot.json`，成功后更新界面。
 - 首页、搜索结果、统计中的场次和影院详情共用 `RecordGrid`。避开系统栏和挖孔后，可用宽度达到 600 dp 时使用宽屏偏好。外观、首页布局和宽窄屏各自的海报列数保存在本机 `journal` 偏好中。分屏或放大字号时，列数按可用空间收紧，空间足够后恢复。`HomeFeed` 按列数组行，用场次 ID 定位换列前的记录。
 - `Hero` 渲染当日推荐，`Tickets` 绘制文字海报、横票与票根。`Detail` 以进入时的 ID 序列翻页，`Editor` 接受草稿、历史建议和重复提示。
@@ -32,12 +32,14 @@ python3 scripts/render-privacy.py > ../movie-tracker/public/privacy-android.html
 - `Screening` 支持按年放映、全库随机和从当前场次播放，前台才计时并保持亮屏。`TicketMotion` 按来源页与场次 ID 连接海报，支持系统减少动画设置。
 - `DetailMotion` 管理一次影片浏览的进场、侧滑、下拉与返回。进场被打断时从当前画面收回，取消时继续展开。影片与来源列表共用导航场景，提交返回后首页立即接收触摸，再次打开时独立计算新场次的动画。
 - `DetailClick` 和 `DetailExit` 按来源海报的实际位置和尺寸归位。票根封面与整页共用收束进度，裁切随票根宽高变化。片名、票面和页码随进度淡入淡出。`BackMotion` 处理其他页面的转场，退出编辑或分享时影片保持原位。
-- `Toolbar` 在普通切页时固定顶栏按钮，返回手势期间让顶栏随页面移动。`BarSlot` 保留每页的控件，窗口和页面共用同一个显示位置开关。
+- `Toolbar` 在普通切页时固定顶栏按钮，返回手势期间让顶栏随页面移动。`BarSlot` 保留每页的控件，窗口和页面共用同一个显示位置开关。宽屏首页和地图用 `frostedHeader` 从状态栏到按钮下方渐变虚化，背景铺到窗口边缘。按钮在这层磨砂上叠加着色和高光。
 - OPPO 设备首次获得窗口焦点时重新提交窗口参数，恢复 ColorOS 17 的连续返回进度。左右边缘全部由系统处理。`systemEdgeMovesWholeDetailBeforeRelease` 在手势导航下从屏幕边缘注入触摸，检查松手前的详情页宽度。
 - Android 14 及以上的小米、Redmi、POCO 设备上，`XiaomiBackDispatcher` 在侧滑开始时记录触点和当前窗口尺寸，跳过小折叠外屏。以手指位移计算预览进度上限。窗口宽度不超过 412 dp 时按宽度等比计算，更宽的窗口按 Android `BackTouchTracker` 的曲线逐渐减速。取消和提交由系统决定。`XiaomiBackTest` 检查厂商、品牌、平板横屏、分屏及回弹。`xiaomiPreviewFollowsTravelWhenSystemProgressSaturates` 用 MIX Flip 2 内屏的实测坐标覆盖两侧拖动、取消后换边和详情海报归位。
 - `JournalActivity` 在 `super.onCreate` 返回后才接入小米的进度修正。[Activity.onCreate](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/app/Activity.java#1898) 需要通过原始窗口注册系统默认返回回调，AndroidX 在随后的 `ON_CREATE` 注册应用内回调。`systemBackLeavesHomeAfterReturningFromStats` 连续注入两次系统边缘手势，检查统计页先回到首页，再由系统将影见移出前台。
 - `Search` 复用首页布局。`SearchSession` 保存组合条件和结果，详情按进入时的 ID 顺序翻页。点首页「部电影」进入 `TitleFixes`，可预览统一片名、手动改名和恢复已忽略的提示。
-- 点首页「家影院」打开 `Cinemas`，按城市与院线交叉筛选，进详情改名、调整城市或并入同城影院。点「座城市」进入 `Footprints`。总览用 Natural Earth 本地数据，街道图由 [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/) 按需加载 [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) 瓦片。地点查询使用 [Photon](https://github.com/komoot/photon)。应用无需设备定位权限，断网可查看列表、手动落点或输入经纬度。
+- 点首页「家影院」打开 `Cinemas`，按城市与院线交叉筛选，进详情改名、调整城市或并入同城影院。点「座城市」进入 `Footprints`。地图列表支持收起、半屏和展开，横屏可用宽度达到 640 dp 时放在地图右侧。底图延伸到列表圆角下方，为顶栏提供磨砂取样。
+- `MapViewport` 按标记范围取景，避开顶栏、切图按钮和署名。手动平移或缩放后，新增定位只更新标记，点「显示全部」重新取景。`MapMarkers` 为城市标签留出间距，聚合相邻影院，点聚合标记可选分店。
+- 总览使用本地 Natural Earth 地形与中文地名。更新地名时，运行 `python3 scripts/map-labels.py` 读取共享核心导出地图时缓存的 `10m_populated_places.zip`，也可在命令末尾指定压缩包路径。街道图由 [MapLibre Native](https://maplibre.org/maplibre-native/android/examples/) 按需加载 [OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/) 瓦片。地点查询使用 [Photon](https://github.com/komoot/photon)，未能自动匹配的候选在本次浏览中供手动确认。应用无需设备定位权限，断网可查看列表、手动落点或输入经纬度。
 - `FilmSection` 展示资料、评分及换图入口。`FilmCatalog` 分开缓存影片资料、外部评分和三种尺寸的海报。`PosterMatcher` 最多并发 3 次自动搜索，写入时用最新快照检查手选结果。
 - `Settings` 提供同步设置、文件预览、完整备份、识票和影片服务 Key、外观与版本信息。`CredentialStore` 使用 Tink 调用 [Android Keystore](https://developer.android.com/privacy-and-security/keystore)，凭据密文保存在 `noBackupFilesDir/journal.accounts`。普通偏好仅保存非敏感设置与上次同步时间。
 - 网络请求在片库写锁外执行。`JournalModel` 在提交时合并期间的本机改动，处理配置变更、自动同步和待上传状态。长按首页同步按钮进入设置，配置好后可轻点或在列表顶部下拉同步。
@@ -74,7 +76,7 @@ scripts/build.sh :app:connectedUitestAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=app.yingjian.android.PredictiveBackTest
 ```
 
-`CinemaTest` 验证同城并入、跨城同名保护、补填影院、地图标记拖到状态栏后的点按、地图与场次联动、重启、四城校正和 WebDAV 上传。`SyncTest` 还会读回鸿蒙清除北京校正的密文。`uitest` 的地点查询使用固定候选，街道图与在线地点服务在 Debug 包复测。
+`CinemaTest` 验证同城并入、跨城同名保护、补填影院、地图与场次联动、重启、四城校正和 WebDAV 上传。地图用例覆盖面板圆角与拖动、六城标签避让、从标记起手平移、显示全部、同址分店选择、断网重试与手动校正。`SyncTest` 还会读回鸿蒙清除北京校正的密文。`uitest` 的地点查询使用固定候选，街道图与在线地点服务在 Debug 包复测。
 
 `DiscoveryTest` 验证多条件交集、排序与详情范围、日期编辑后的滚动位置、原图筛选、手选海报优先、过期缓存、错误 Key 复测和改名。仅 `uitest` 变体将影片服务及图片请求分发到[本机样本](https://github.com/Cinema-Journal-App/cinema-journal-core/tree/main/fixtures/discovery)。Debug 与 Release 使用 `src/online` 的 OkHttp 客户端。
 

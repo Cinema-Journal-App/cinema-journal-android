@@ -66,7 +66,8 @@ fun VenueScreen(page: Page, ui: JournalState, model: JournalModel) {
                         ToolHeader("影院详情", model)
                         Text("这家影院已没有记录", Modifier.padding(24.dp), color = colors.muted)
                     }
-                    page == Page.Location -> LocationPage(venue, desk.cities.find { it.name == venue.region }?.center, model, ui.busy)
+                    page == Page.Location -> LocationPage(venue, desk.cities.find { it.name == venue.region }?.center
+                        ?: model.places.cityCenters[venue.region], model, ui.busy)
                     else -> VenueDetail(venue, library, model, ui.posterColumns)
                 }
                 else -> Unit

@@ -18,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
@@ -26,12 +27,14 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -59,7 +62,6 @@ internal enum class BarSymbol(outline: String, solid: String = "", weight: Float
     Edit("M4.3 15.9 17.4 2.8q1-1 2 0l1.8 1.8q1 1 0 2L8.1 19.7l-5.8 2Z M15.3 4.9l3.8 3.8M4.3 15.9l3.8 3.8"),
     Expand("M3.5 10V3.5H10M4 4l6.3 6.3M14 20.5h6.5V14M20 20l-6.3-6.3"),
     Collapse("M10 3.5V10H3.5M4 4l5.5 5.5M14 20.5V14h6.5M20 20l-5.5-5.5"),
-    Fit("M3 9V5q0-2 2-2h4M15 3h4q2 0 2 2v4M21 15v4q0 2-2 2h-4M9 21H5q-2 0-2-2v-4M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"),
     Calendar("M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM3 10h18M7 2v5M17 2v5M7 14h1M12 14h1M7 17.5h1");
 
     private val line by lazy { outline.takeIf { it.isNotEmpty() }?.let { PathParser().parsePathString(it).toPath() } }
@@ -171,8 +173,12 @@ internal fun JournalBar(
     if (inPage) draw() else Spacer(Modifier.fillMaxWidth().height(barHeight))
 }
 
-private fun Modifier.barSurface(kind: FrostKind) =
-    shadow(4.dp, CircleShape, clip = false).frostedSurface(kind, CircleShape)
+internal fun Modifier.barSurface(kind: FrostKind): Modifier {
+    val layer = if (kind == FrostKind.HeaderControl)
+        dropShadow(CircleShape, Shadow(5.dp, Color.Black.copy(.14f), offset = DpOffset(0.dp, 1.dp)))
+    else shadow(4.dp, CircleShape, clip = false)
+    return layer.frostedSurface(kind, CircleShape)
+}
 
 @Composable
 private fun Modifier.barClick(
@@ -190,9 +196,10 @@ private fun Modifier.barClick(
 }
 
 @Composable
-internal fun BarGroup(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
+internal fun BarGroup(modifier: Modifier = Modifier, kind: FrostKind = FrostKind.Toolbar,
+                      content: @Composable RowScope.() -> Unit) {
     Box(modifier) {
-        Spacer(Modifier.matchParentSize().padding(2.dp).barSurface(FrostKind.Toolbar))
+        Spacer(Modifier.matchParentSize().padding(2.dp).barSurface(kind))
         Row(Modifier.height(48.dp),
             verticalAlignment = Alignment.CenterVertically, content = content)
     }

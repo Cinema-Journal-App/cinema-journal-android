@@ -254,9 +254,7 @@ private class HomeLayer {
             Box(Modifier.fillMaxSize().graphicsLayer { translationX = x }
                 .then(if (active || preview) Modifier else Modifier.clearAndSetSemantics {})
                 .pageInput(Page.Home, model)) {
-                Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                    Home(model, ui, featured, reduced || !active, request, aboveFeed)
-                }
+                Home(model, ui, featured, reduced || !active, request, aboveFeed)
             }
         }
     }

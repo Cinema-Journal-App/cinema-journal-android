@@ -148,7 +148,7 @@ private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Un
 @Composable
 private fun TopControls(
     model: JournalModel, state: State<JournalState>, grid: RecordGrid,
-    showTitle: Boolean, jumpTo: (Int) -> Unit
+    showTitle: Boolean, surface: FrostKind, jumpTo: (Int) -> Unit
 ) {
     val context = LocalContext.current
     var expanded by remember { mutableStateOf(false) }
@@ -157,9 +157,10 @@ private fun TopControls(
         val library = ui.shelf?.library ?: return@JournalBar
         val filled = library.items.isNotEmpty()
         if (filled) {
-            BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"))
+            BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"),
+                kind = surface)
         }
-        BarGroup(Modifier.align(Alignment.CenterEnd)) {
+        BarGroup(Modifier.align(Alignment.CenterEnd), kind = surface) {
             if (filled) BarButton(BarSymbol.Search, "搜索与筛选", model::find, Modifier.testTag("search"), grouped = true)
             SyncAction(ui.sync, model)
             Box {
@@ -367,10 +368,17 @@ fun Home(
     // 窗口顶栏在首页测量前就会显示，返回时直接读取最新的片库和同步配置。
     val latest = rememberUpdatedState(ui)
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val fontScale = LocalDensity.current.fontScale
-        val grid = RecordGrid(maxWidth, fontScale, ui.posterColumns, tickets)
+        val window = LocalWindowInfo.current.containerSize
+        val sides = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+        val direction = LocalLayoutDirection.current
+        val density = LocalDensity.current
+        val fontScale = density.fontScale
+        val width = maxWidth - with(density) {
+            (sides.getLeft(this, direction) + sides.getRight(this, direction)).toDp()
+        }
+        val grid = RecordGrid(width, fontScale, ui.posterColumns, tickets)
         val wide = grid.wide
-        val inlineTotals = maxWidth >= 600.dp * fontScale
+        val inlineTotals = width >= 600.dp * fontScale
         val narrow = grid.narrow
         val margin = grid.margin
         val count = grid.count
@@ -379,7 +387,6 @@ fun Home(
         val motion = LocalTicketMotion.current
         val destination = motion?.destination
         val registry = LocalDetailExit.current
-        val window = LocalWindowInfo.current.containerSize
         LaunchedEffect(feed, returnTo) {
             val saved = returnTo ?: anchor
             val row = feed.index[saved]
@@ -406,7 +413,8 @@ fun Home(
         val header = topInset + barHeight
         val backdrop = rememberHazeState()
         CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
-            Box(Modifier.fillMaxSize().hazeSource(backdrop).background(colors.paper)) {
+            // 取样层覆盖整个窗口，横屏挖孔只影响内容和按钮的布局。
+            Box(Modifier.fillMaxSize().hazeSource(backdrop).background(colors.paper).windowInsetsPadding(sides)) {
                 if (library.items.isEmpty()) {
                     Box(Modifier.fillMaxSize().padding(top = header, bottom = bottomInset)) {
                         EmptyLibrary(model, sync.configured)
@@ -454,16 +462,26 @@ fun Home(
                 aboveFeed()
             }
             val paper = colors.paper
-            val wordmarkFits = maxWidth >= 352.dp + 112.dp * fontScale
-            val shade = if (wordmarkFits) Modifier.frostedHeader(backdrop) else Modifier.background(Brush.verticalGradient(
-                0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)
-            ))
-            Box(Modifier.fillMaxWidth().then(shade).padding(top = topInset, bottom = if (wordmarkFits) 14.dp else 8.dp)) {
-                TopControls(model, latest, grid, showTitle && wordmarkFits) { year ->
+            val wordmarkFits = width >= 352.dp + 112.dp * fontScale
+            val frosted = wide || wordmarkFits
+            if (frosted) {
+                val fade = 28.dp
+                Spacer(Modifier.fillMaxWidth().height(header + fade).graphicsLayer {
+                    alpha = if (list.firstVisibleItemIndex > 0) 1f
+                        else (list.firstVisibleItemScrollOffset / fade.toPx()).coerceIn(0f, 1f)
+                }.frostedHeader(backdrop))
+            } else {
+                Spacer(Modifier.fillMaxWidth().height(header + 8.dp).background(Brush.verticalGradient(
+                    0f to paper.copy(.84f), .53f to paper.copy(.42f), .86f to paper.copy(.19f), 1f to paper.copy(0f)
+                )))
+            }
+            Box(Modifier.fillMaxWidth().windowInsetsPadding(sides).padding(top = topInset)) {
+                TopControls(model, latest, grid, showTitle && wordmarkFits,
+                    if (frosted) FrostKind.HeaderControl else FrostKind.Toolbar) { year ->
                     scope.launch { list.scrollToItem(feed.headers[year] ?: 0) }
                 }
             }
-            if (library.items.isNotEmpty() && !narrow) {
+            if (library.items.isNotEmpty() && !narrow) Box(Modifier.fillMaxSize().windowInsetsPadding(sides)) {
                 Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
                 var choices by remember { mutableStateOf(false) }
                 val addEnd = if (tickets && count > 1) margin else 20.dp

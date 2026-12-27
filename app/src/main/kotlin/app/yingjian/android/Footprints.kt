@@ -1,10 +1,13 @@
 package app.yingjian.android
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,31 +16,35 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
-import kotlinx.coroutines.delay
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import dev.chrisbanes.haze.rememberHazeState
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private fun Footprint.anchor(d: VenueDesk): CinemaPoint? =
-    center ?: keys.firstNotNullOfOrNull { d.byKey[it]?.correction }
+private fun Footprint.anchor(d: VenueDesk, model: JournalModel): CinemaPoint? =
+    center ?: model.places.cityCenters[name] ?: keys.firstNotNullOfOrNull { d.byKey[it]?.correction }
+        ?: keys.firstNotNullOfOrNull { model.locator.cached(it) }
 
 @Composable
 fun FootprintMap(d: VenueDesk, model: JournalModel, active: Boolean) {
     val places = model.places
     val city = d.cities.find { it.name == places.city }
+    val overviewList = rememberLazyListState()
     val full = places.panel == -1
     fun enter(name: String?) {
         places.city = name
@@ -58,11 +65,11 @@ fun FootprintMap(d: VenueDesk, model: JournalModel, active: Boolean) {
         // 预览总览时保留城市底图、选中影院和列表位置。全屏返回只拉起下方列表。
         if (city == null || !full && moving) {
             CompositionLocalProvider(LocalBarSlot provides if (city == null) LocalBarSlot.current else null) {
-                MapLayer(d, model, null, if (city == null) places.panel else 1, back, ::enter, exit)
+                MapLayer(d, model, null, if (city == null) places.panel else 1, overviewList, back, ::enter, exit)
             }
         }
         if (city != null) {
-            MapLayer(d, model, city, places.panel, back, ::enter, exit,
+            MapLayer(d, model, city, places.panel, key(city.name) { rememberLazyListState() }, back, ::enter, exit,
                 Modifier.graphicsLayer {
                     val p = if (full) 0f else back.value
                     translationX = size.width * p
@@ -76,121 +83,188 @@ fun FootprintMap(d: VenueDesk, model: JournalModel, active: Boolean) {
 
 @Composable
 private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelIndex: Int,
-                     back: State<Float>, enter: (String?) -> Unit, exit: () -> Unit, modifier: Modifier = Modifier) {
+                     list: LazyListState, back: State<Float>, enter: (String?) -> Unit, exit: () -> Unit,
+                     modifier: Modifier = Modifier) {
     val places = model.places
     val full = panelIndex == -1
-    val rows = city?.keys?.mapNotNull { d.byKey[it] }.orEmpty()
-    val found = remember(city?.name) { mutableStateMapOf<String, CinemaPoint>() }
-    val status = remember(city?.name) { mutableStateMapOf<String, String>() }
+    val rows = remember(d, city) { city?.keys?.mapNotNull { d.byKey[it] }.orEmpty() }
+    val found = remember(rows) {
+        mutableStateMapOf<String, CinemaPoint>().apply {
+            for (v in rows) (v.correction ?: model.locator.cached(v.key))?.let { put(v.key, it) }
+        }
+    }
+    var searching by remember(city) { mutableStateOf<String?>(null) }
+    var unavailable by remember(city) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
-    var reset by remember { mutableIntStateOf(0) }
-    var center by remember(city?.name) { mutableStateOf<CinemaPoint?>(null) }
-    val list = key(city?.name) { rememberLazyListState() }
     val scope = rememberCoroutineScope()
     val selected = rows.find { it.key == places.selected }
-    fun point(v: Venue) = v.correction ?: found[v.key] ?: model.locator.cached(v.key)
+    val camera = if (city == null) places.overviewCamera else remember(city.name) { MapCamera() }
     fun select(v: Venue) {
         places.selected = v.key
-        reset++
+        if (found[v.key] != null) camera.manual = null
         if (places.panel != 1) places.panel = 1
         scope.launch { list.animateScrollToItem(rows.indexOf(v)) }
     }
     LaunchedEffect(city, rows, retry) {
         if (city == null) return@LaunchedEffect
-        if (city.anchor(d) == null) {
-            try {
-                center = model.locator.query(city.name, city = true)
+        unavailable = false
+        try {
+            if (city.anchor(d, model) == null) {
+                model.locator.query(city.name, city = true)
                     .singleOrNull { it.name.removeSuffix("市").equals(city.name.removeSuffix("市"), true) }
-            } catch (e: CancellationException) { throw e } catch (_: Exception) { center = null }
-        }
-        for (v in rows) {
-            if (point(v) != null) continue
-            status[v.key] = "正在查找…"
-            try {
-                val hit = model.locator.resolve(v, city.center ?: center)
-                if (hit != null) found[v.key] = hit else status[v.key] = "需要确认位置"
-            } catch (e: CancellationException) { throw e } catch (_: Exception) {
-                status[v.key] = "地点服务暂不可用"
+                    ?.let { places.cityCenters[city.name] = it }
             }
+            val center = city.center ?: places.cityCenters[city.name]
+            for (v in rows) {
+                if (v.key in found || v.key in places.candidates) continue
+                searching = v.key
+                val options = model.locator.query("${v.region} ${v.name}", center)
+                val hit = model.locator.match(v, options)
+                if (hit != null) found[v.key] = hit else places.candidates[v.key] = options
+            }
+        } catch (e: CancellationException) { throw e } catch (_: Exception) {
+            unavailable = true
+        } finally {
+            searching = null
         }
     }
     val pins = if (city == null) d.cities.mapNotNull { c ->
-        c.anchor(d)?.let { MapPin(c.name, c.name, c.visits, it) }
-    } else rows.mapNotNull { v -> point(v)?.let { MapPin(v.key, v.chain.ifEmpty { v.name }, v.ids.size, it) } }
-    val focus = selected?.let { point(it) } ?: city?.anchor(d) ?: center ?: rows.firstNotNullOfOrNull { point(it) }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+        c.anchor(d, model)?.let { MapPin(c.name, c.name, c.visits, it) }
+    } else rows.mapNotNull { v -> found[v.key]?.let { MapPin(v.key, v.name, v.ids.size, it, v) } }
+    val focus = city?.anchor(d, model)
+    val backdrop = rememberHazeState()
+    Box(modifier.fillMaxSize()) {
         val top = topInset
         val bottom = bottomInset
-        val panel = when (panelIndex) {
-            0 -> 68.dp + bottom
-            2 -> maxHeight - top - 80.dp
-            else -> maxHeight * .46f
-        }
-        val mapHeight = maxHeight - when (panelIndex) {
-            -1 -> 0.dp
-            2 -> maxHeight * .46f
-            else -> panel
-        }
-        // 底图延伸到系统栏，标记和地名留在可以点按的范围。
+        val radius = 24.dp
+        val density = LocalDensity.current
+        val window = LocalWindowInfo.current.containerSize
+        val maxWidth = with(density) { window.width.toDp() }
+        val maxHeight = with(density) { window.height.toDp() }
         val edges = WindowInsets.safeDrawing.asPaddingValues()
         val direction = LocalLayoutDirection.current
-        val markerArea = with(LocalDensity.current) {
-            Rect(edges.calculateLeftPadding(direction).toPx(), (top + 62.dp).toPx(),
-                (maxWidth - edges.calculateRightPadding(direction)).toPx(),
-                (mapHeight - if (full) bottom else 0.dp).toPx())
-        }
-        // 只平移全屏底图，不在拖动中反复调整地图尺寸，取消时保留缩放和平移。
+        val start = edges.calculateStartPadding(direction)
+        val end = edges.calculateEndPadding(direction)
+        val available = maxWidth - start - end
+        val frosted = available >= 600.dp
+        val surface = if (frosted) FrostKind.HeaderControl else FrostKind.Toolbar
+        val barBottom = top + barHeight + if (frosted) 20.dp else 0.dp
+        val wide = available >= 640.dp && maxWidth > maxHeight
+        val side = wide && !full
+        val listWidth = if (wide) (available * .42f).coerceIn(312.dp, 420.dp) else available
+        val compact = listWidth < 284.dp * density.fontScale
+        val header = if (compact && city != null && pins.size < rows.size) 86.dp else 68.dp
+        val collapsed = header + bottom
+        val expanded = maxOf(collapsed, maxHeight - top - barHeight - 12.dp)
+        val content = if (city != null) 54.dp + rows.size * 108.dp
+            else maxOf(1, d.cities.size) * 80.dp + if (d.unassigned > 0) 54.dp else 0.dp
+        val medium = minOf(maxHeight * .46f, maxHeight - top - barHeight - 140.dp,
+            collapsed + content * density.fontScale).coerceIn(collapsed, expanded)
+        val stops = listOf(collapsed, medium, expanded)
+        val resting = stops[if (full) 1 else panelIndex]
+        var dragging by remember(maxHeight, full, wide) { mutableStateOf<Dp?>(null) }
+        val panel by animateDpAsState(dragging ?: resting,
+            if (LocalReducedMotion.current || dragging != null) snap() else tween(220), label = "地图列表高度")
+        // 底图铺进面板圆角，署名、标记和切图按钮只占用面板上方的可见区域。
+        val mapWidth = if (side) maxWidth - listWidth - end + radius else maxWidth
+        val mapHeight = if (full || wide) maxHeight else maxHeight - minOf(panel, medium) + radius
+        val mapPadding = PaddingValues(start = start, top = barBottom, end = if (side) radius else end,
+            bottom = if (full || wide) bottom else radius)
         val mapInsets = if (full) Modifier.graphicsLayer {
-            translationY = -(panel - bottom).toPx() * abs(back.value) / 2f
-        } else Modifier.consumeWindowInsets(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
-        MapCanvas(pins, focus, selected?.key, Modifier.fillMaxWidth().height(mapHeight).then(mapInsets),
-            streets = city != null, reset = reset, markerArea = markerArea) { pin ->
-            if (city == null) enter(pin.key) else d.byKey[pin.key]?.let { select(it) }
+            val progress = abs(back.value) / 2f
+            if (wide) translationX = -listWidth.toPx() * progress
+            else translationY = -(panel - bottom).toPx() * progress
+        } else Modifier
+        MapCanvas(pins, focus, selected?.key, Modifier.size(mapWidth, mapHeight).then(mapInsets),
+            streets = city != null, camera = camera, insets = mapPadding, backdrop = backdrop) { pin ->
+            if (city == null) enter(pin.key) else pin.venue?.let(::select)
         }
-        Box(Modifier.fillMaxWidth().height(top + 16.dp).background(Brush.verticalGradient(
+        if (frosted) Spacer(Modifier.size(mapWidth, barBottom).frostedHeader(backdrop))
+        else Spacer(Modifier.fillMaxWidth().height(top + 16.dp).background(Brush.verticalGradient(
             listOf(colors.paper.copy(.76f), colors.paper.copy(0f)))))
-        JournalBar(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-            BarButton(BarSymbol.Back, if (city == null) "返回" else "全部城市", exit,
-                Modifier.align(Alignment.CenterStart).testTag("mapBack"))
-            if (city != null) Box(Modifier.align(Alignment.Center)
-                .testTag("cityCaption").clickable { places.selected = null; reset++ }
-                .frostedSurface(FrostKind.PaperTint, CircleShape)) {
-                Text(city.name, Modifier.widthIn(max = 170.dp).padding(16.dp, 9.dp), fontSize = 15.sp,
-                    color = colors.ink, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            val symbol = if (full) BarSymbol.Collapse else BarSymbol.Expand
-            val label = if (full) "退出全屏" else "全屏地图"
-            val toggle = { places.panel = if (full) 1 else -1 }
-            val end = Modifier.align(Alignment.CenterEnd)
-            if (city == null) BarGroup(end) {
-                BarButton(BarSymbol.Fit, "显示全部城市", { reset++ }, Modifier.testTag("fitMap"), grouped = true)
-                BarButton(symbol, label, toggle, Modifier.testTag("fullMap"), grouped = true)
-            } else BarButton(symbol, label, toggle, end.testTag("fullMap"))
-        }
-        val revealing by remember { derivedStateOf { back.value != 0f } }
-        if (!full || revealing) Surface(Modifier.align(Alignment.BottomCenter).height(panel).fillMaxWidth()
-            .offset { IntOffset(0, if (full) (panel.toPx() * (1f - abs(back.value))).roundToInt() else 0) },
-            color = colors.paper, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp), shadowElevation = 9.dp) {
-            Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-                var dy by remember { mutableFloatStateOf(0f) }
-                Column(Modifier.fillMaxWidth().height(68.dp).testTag("mapPanel")
-                    .pointerInput(places) {
-                        detectVerticalDragGestures(onDragStart = { dy = 0f }, onDragEnd = {
-                            if (abs(dy) > 18.dp.toPx()) places.panel = (places.panel + if (dy < 0) 1 else -1).coerceIn(0, 2)
-                        }) { event, delta -> event.consume(); dy += delta }
-                    }.clickable { places.panel = (places.panel + 1) % 3 }.padding(horizontal = 20.dp)) {
-                    Box(Modifier.padding(top = 9.dp).align(Alignment.CenterHorizontally)
-                        .size(39.dp, 5.dp).background(colors.muted.copy(.42f), CircleShape))
-                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (city == null) "${d.cities.size} 座城市" else "${city.keys.size} 家影院",
-                            Modifier.weight(1f), color = colors.ink, fontWeight = FontWeight.Bold, fontSize = 19.sp)
-                        if (city != null && rows.any { point(it) == null }) TextButton({ retry++ }, Modifier.testTag("retryPlaces")) {
-                            Text("重试定位")
+        val moved by remember(camera) { derivedStateOf { camera.manual != null } }
+        val canFit = moved || (selected != null && selected.key in found)
+        JournalBar(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .padding(end = if (side) listWidth else 0.dp)) {
+            CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
+                BarButton(BarSymbol.Back, if (!full && city != null) "全部城市" else "返回",
+                    exit, Modifier.align(Alignment.CenterStart).testTag("mapBack"), kind = surface)
+                if (city != null || canFit) Row(Modifier.align(Alignment.Center).padding(horizontal = 54.dp).barSurface(surface),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    if (city != null) Text(city.name, Modifier.weight(1f, fill = false).testTag("cityCaption")
+                        .padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp, color = colors.ink,
+                        fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (canFit) {
+                        if (city != null) VerticalDivider(Modifier.height(16.dp), color = colors.line)
+                        Box(Modifier.testTag("fitMap").heightIn(min = 42.dp).clickable {
+                            camera.manual = null
+                            places.selected = null
+                        }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                            Text(if (city == null) "显示全部城市" else "显示全部", fontSize = 14.sp,
+                                color = colors.accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
-                        Text("${city?.visits ?: d.cities.sumOf { it.visits }} 场", fontSize = 15.sp, color = colors.ink)
                     }
                 }
-                if (panelIndex != 0) LazyColumn(Modifier.fillMaxWidth().testTag("mapList"), state = list,
+                BarButton(if (full) BarSymbol.Collapse else BarSymbol.Expand, if (full) "退出全屏" else "全屏地图",
+                    { places.panel = if (full) 1 else -1 }, Modifier.align(Alignment.CenterEnd).testTag("fullMap"), kind = surface)
+            }
+        }
+        val revealing by remember { derivedStateOf { back.value != 0f } }
+        val sheet = if (wide) Modifier.align(Alignment.CenterEnd).width(listWidth + end).fillMaxHeight()
+            else Modifier.align(Alignment.BottomCenter).height(panel).fillMaxWidth()
+        val shape = if (wide) RoundedCornerShape(topStart = radius, bottomStart = radius)
+            else RoundedCornerShape(topStart = radius, topEnd = radius)
+        if (!full || revealing) Surface(sheet.offset {
+            val progress = if (full) 1f - abs(back.value) else 0f
+            if (wide) IntOffset(((listWidth + end).toPx() * progress).roundToInt(), 0)
+            else IntOffset(0, (panel.toPx() * progress).roundToInt())
+        }, color = colors.paper, shape = shape, shadowElevation = 9.dp) {
+            Column(Modifier.padding(start = if (wide) 0.dp else start, top = if (wide) top else 0.dp, end = end)) {
+                val drag = rememberDraggableState { delta ->
+                    dragging = ((dragging ?: panel) - with(density) { delta.toDp() }).coerceIn(collapsed, expanded)
+                }
+                val handle = if (wide) Modifier else Modifier
+                    .draggable(drag, Orientation.Vertical, enabled = !full, onDragStopped = { velocity ->
+                        val height = dragging ?: panel
+                        val delta = height - resting
+                        val step = when {
+                            abs(velocity) > 450 * density.density -> if (velocity < 0) 1 else -1
+                            delta > 22.dp -> 1
+                            delta < (-22).dp -> -1
+                            else -> 0
+                        }
+                        val nearest = stops.indices.minBy { abs((height - stops[it]).value) }
+                        places.panel = if (abs(nearest - panelIndex) == 2) nearest
+                            else (panelIndex + step).coerceIn(0, 2)
+                        dragging = null
+                    }).clickable { places.panel = (places.panel + 1) % 3 }
+                Column(Modifier.fillMaxWidth().height(if (wide) header - 12.dp else header)
+                    .testTag("mapPanel").then(handle).padding(horizontal = 20.dp)) {
+                    if (!wide) Box(Modifier.padding(top = 9.dp).align(Alignment.CenterHorizontally)
+                        .size(39.dp, 5.dp).background(colors.muted.copy(.42f), CircleShape))
+                    Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically) {
+                            Text(if (city == null) "${d.cities.size} 座城市" else "${city.keys.size} 家影院",
+                                color = colors.ink, fontWeight = FontWeight.Bold, fontSize = 19.sp,
+                                lineHeight = 23.sp, maxLines = 1)
+                            if (city != null && pins.size < rows.size) {
+                                if (unavailable) Text("重试定位", Modifier.testTag("retryPlaces").clickable { retry++ }
+                                    .padding(vertical = 4.dp), fontSize = 13.sp, lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Medium, color = colors.accent, maxLines = 1)
+                                else Row(verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("已定位 ${pins.size} 家", fontSize = 12.sp, lineHeight = 16.sp,
+                                        color = colors.muted, maxLines = 1)
+                                    if (searching != null) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.5.dp)
+                                }
+                            }
+                        }
+                        Text("${city?.visits ?: d.cities.sumOf { it.visits }} 场", fontSize = 15.sp,
+                            color = colors.ink, maxLines = 1)
+                    }
+                }
+                if (wide || panel > collapsed) LazyColumn(Modifier.fillMaxWidth().testTag("mapList"), state = list,
                     contentPadding = PaddingValues(18.dp, 3.dp, 18.dp, 3.dp + bottom)) {
                     if (city == null) {
                         if (d.cities.isEmpty()) item {
@@ -204,7 +278,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                                     .padding(4.dp).size(15.dp), colors.paper)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(c.name, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                                    Text("${c.keys.size} 家影院" + if (c.anchor(d) == null) " · 待定位" else "",
+                                    Text("${c.keys.size} 家影院" + if (c.anchor(d, model) == null) " · 待定位" else "",
                                         fontSize = 12.sp, color = colors.muted)
                                 }
                                 Text(c.visits.toString(), fontFamily = serif, fontSize = 25.sp)
@@ -217,25 +291,42 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                     } else {
                         items(rows, key = { it.key }) { v ->
                             val active = selected?.key == v.key
-                            val p = point(v)
+                            val p = found[v.key]
+                            val caption = when {
+                                v.correction != null -> "已校正"
+                                p != null -> "自动匹配"
+                                v.key in places.candidates -> "需要确认位置"
+                                unavailable -> "地点服务暂不可用"
+                                searching == v.key -> "正在查找…"
+                                else -> "等待定位"
+                            }
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(
                                 if (active) colors.accent.copy(.1f) else Color.Transparent)
                                 .testTag("mapVenue-${v.ids.first()}").clickable { select(v) }
-                                .padding(10.dp), verticalAlignment = Alignment.CenterVertically,
+                                .padding(start = 4.dp, top = 10.dp, bottom = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                VenueMark(v)
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Text(v.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                                    Text("${v.ids.size} 场 · " + when {
-                                        v.correction != null -> "已校正"
-                                        p != null -> "自动匹配"
-                                        else -> status[v.key] ?: "等待定位"
-                                    }, fontSize = 12.sp, color = if (active) colors.accent else colors.muted)
-                                    if (active && p != null) Text(p.address.ifBlank { p.name }, fontSize = 12.sp, color = colors.muted)
+                                VenueMark(v, 38.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(v.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                                        maxLines = if (active) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
+                                    val mark = p == null || active
+                                    Row(Modifier.heightIn(min = 28.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Text("${v.ids.size} 场 · ", fontSize = 12.sp, color = colors.muted)
+                                        if (mark) Row(Modifier.testTag("mark-${v.ids.first()}").clickable(
+                                            onClickLabel = "校正${v.name}位置") { model.cinema(v.key, location = true) }
+                                            .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.LocationOn, null, Modifier.size(14.dp), tint = colors.accent)
+                                            Text(if (active && p != null) "校正位置" else caption, fontSize = 12.sp,
+                                                lineHeight = 16.sp, color = colors.accent)
+                                        } else Text(caption, fontSize = 12.sp, color = colors.muted)
+                                    }
+                                    if (active && p != null && p.address.isNotBlank())
+                                        Text(p.address, fontSize = 12.sp, color = colors.muted)
                                 }
-                                TextButton({ model.cinema(v.key) }, Modifier.testTag("visit-${v.ids.first()}")) {
-                                    Text("详情")
-                                    Chevron(colors.accent, Modifier.padding(start = 5.dp).size(11.dp))
+                                IconButton({ model.cinema(v.key) }, Modifier.testTag("visit-${v.ids.first()}")
+                                    .semantics { contentDescription = "${v.name}详情" }) {
+                                    Chevron(colors.muted, Modifier.size(12.dp))
                                 }
                             }
                             HorizontalDivider(color = colors.line)
@@ -289,12 +380,14 @@ fun ColumnScope.LocationPage(v: Venue, city: CinemaPoint?, model: JournalModel, 
     val adjusted = remember(raw) { raw?.fromGCJ() }
     val point = if (source) adjusted else raw
     val center = point ?: city ?: original
+    val camera = remember(y, x, source) { MapCamera() }
     LaunchedEffect(request) {
         if (request == 0 && original != null) return@LaunchedEffect
         hint = "查找中…"
         options = emptyList()
         try {
-            options = model.locator.query(query, city)
+            options = if (request == 0) model.places.candidates[v.key] ?: model.locator.query(query, city)
+                else model.locator.query(query, city)
             hint = if (options.isEmpty()) "没有找到地址，可修改关键词或手动落点。" else "选择地址"
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
             hint = "地点服务暂不可用，可重试或手动落点。"
@@ -306,7 +399,7 @@ fun ColumnScope.LocationPage(v: Venue, city: CinemaPoint?, model: JournalModel, 
             fontWeight = FontWeight.Bold)
         MapCanvas(point?.let { listOf(MapPin(v.key, "", 0, it)) }.orEmpty(), center,
             if (point != null) v.key else null, Modifier.fillMaxWidth().height(248.dp)
-                .consumeWindowInsets(WindowInsets.navigationBars), streets = true,
+                .consumeWindowInsets(WindowInsets.navigationBars), streets = true, camera = camera,
             onTap = { choose(it, tapped = true) }) {}
         Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("点按地图落点，或输入 WGS‑84 坐标。轮廓图只显示大致位置。", color = colors.muted, fontSize = 12.sp)

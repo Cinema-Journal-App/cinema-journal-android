@@ -84,6 +84,9 @@ class VenueSession {
     var city by mutableStateOf<String?>(null)
     var selected by mutableStateOf<String?>(null)
     var panel by mutableIntStateOf(1)
+    internal val overviewCamera = MapCamera()
+    internal val cityCenters = mutableStateMapOf<String, CinemaPoint>()
+    internal val candidates = mutableStateMapOf<String, List<CinemaPoint>>()
 }
 
 internal val mapAgent = "Yingjian/${BuildConfig.VERSION_NAME} (${BuildConfig.APPLICATION_ID})"
@@ -111,9 +114,7 @@ class CinemaLocator(context: Context) {
         }
     }
 
-    suspend fun resolve(venue: Venue, center: CinemaPoint?): CinemaPoint? {
-        cached(venue.key)?.let { return it }
-        val options = query("${venue.region} ${venue.name}", center)
+    fun match(venue: Venue, options: List<CinemaPoint>): CinemaPoint? {
         val hit = dataJson.decodeFromString<CinemaPoint?>(matchCinemaLocation(
             venue.region, venue.name, dataJson.encodeToString(options)))
         if (hit != null) cache.edit { putString(venue.key, dataJson.encodeToString(hit)) }

@@ -208,9 +208,9 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
         if (ui.venuePages.isEmpty()) places = VenueSession()
         ui = ui.copy(venuePages = ui.venuePages + page, ignoredCinemas = settings.ignoredCinemaMerges.orEmpty().toSet())
     }
-    fun cinema(key: String) {
+    fun cinema(key: String, location: Boolean = false) {
         if (ui.busy) return
-        venues(Page.Cinema)
+        venues(if (location) Page.Location else Page.Cinema)
         ui = ui.copy(cinema = key)
     }
     fun reviseCinema(task: VenueTask) {
@@ -237,6 +237,7 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
     fun correctLocation(venue: Venue, point: CinemaPoint?) = runAction {
         val shelf = ui.shelf ?: return@runAction
         val saved = withContext(Dispatchers.IO) { store.saveLocation(shelf, venue, point) }
+        places.candidates.remove(venue.key)
         ui = ui.copy(shelf = saved, venuePages = ui.venuePages.dropLast(1))
         places.selected = venue.key
         changed()

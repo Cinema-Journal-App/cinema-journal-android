@@ -197,7 +197,11 @@ class CinemaTest {
         text("8 座城市"); text("35 场")
         click("fullMap")
         compose.onNodeWithTag("mapPanel").assertDoesNotExist()
-        click("fullMap"); click("mapPanel"); click("mapPanel"); click("mapPanel")
+        click("fullMap")
+        val panel = node("mapPanel").fetchSemanticsNode().boundsInRoot
+        if (panel.top > node("mapBack").fetchSemanticsNode().boundsInRoot.bottom) {
+            repeat(3) { click("mapPanel") }
+        }
         // 将北京拖向状态栏，仍应能在工具按钮下方直接点按。
         val pin = node("pin-北京").fetchSemanticsNode().boundsInRoot
         val toolbar = node("mapBack").fetchSemanticsNode().boundsInRoot
@@ -212,7 +216,9 @@ class CinemaTest {
         click("pin-北京\n$cbd")
         text("建国路")
         click("visit-p01")
-        text("8 场"); click("result-p01")
+        text("8 场")
+        node("cinemaRecords").performScrollToNode(hasTestTag("result-p01"))
+        click("result-p01")
         node("pageNumber").assertTextEquals("1 / 8")
         back(); back(); click("mapBack")
         text("8 座城市")
@@ -220,6 +226,128 @@ class CinemaTest {
         launch()
         click("cities"); click("map-北京"); text("自动匹配")
         assertEquals("北京 建国路", model.locator.cached("北京\n$cbd")!!.address)
+    }
+
+    @Test fun mapCornersGestureAndControls() {
+        val data = JSONObject(sample)
+        val cities = listOf("西安", "青岛", "深圳", "香港", "东莞", "乌鲁木齐")
+        val rows = JSONArray()
+        cities.forEachIndexed { index, city ->
+            rows.put(data.getJSONArray("records").getJSONObject(index).put("region", city).put("cinema", cbd))
+        }
+        offline.writeText("1")
+        launch(data.put("records", rows).toString())
+        click("cities")
+        fun bounds(tag: String) = node(tag).fetchSemanticsNode().boundsInRoot
+        val sidePanel = bounds("mapPanel").left > bounds("fullMap").right
+        fun checkPanel() {
+            val panel = bounds("mapPanel")
+            val overlap = 23 * app.resources.displayMetrics.density
+            if (sidePanel) {
+                assertTrue(bounds("mapCanvas").right >= panel.left + overlap)
+                assertTrue(bounds("mapCredit").right <= panel.left)
+                assertTrue(bounds("fullMap").right <= panel.left)
+            } else {
+                assertTrue(bounds("mapCanvas").bottom >= panel.top + overlap)
+                assertTrue(bounds("mapCredit").bottom <= panel.top)
+            }
+        }
+        checkPanel()
+        compose.onNodeWithTag("fitMap").assertDoesNotExist()
+        val labels = cities.map { bounds("pin-$it") }
+        labels.forEachIndexed { index, label ->
+            assertTrue(label.top >= bounds("mapBack").bottom)
+            assertTrue(label.bottom <= bounds("mapCredit").top)
+            assertTrue(labels.drop(index + 1).none(label::overlaps))
+        }
+        node("mapCanvas").performTouchInput {
+            val start = labels.first().center
+            swipe(start, start + Offset(-width * .18f, -height * .12f), 480)
+        }
+        node("fitMap").assertIsDisplayed()
+        assertTrue(bounds("pin-西安").center.x < labels.first().center.x)
+        click("fitMap")
+        assertEquals(labels.first(), bounds("pin-西安"))
+        compose.onNodeWithTag("fitMap").assertDoesNotExist()
+        node("pin-西安").performTouchInput { click(center) }
+        text("重试街道图")
+        checkPanel()
+        val style = bounds("switchMap")
+        assertFalse(style.overlaps(bounds("fullMap")))
+        assertFalse(style.overlaps(bounds("cityCaption")))
+        assertFalse(style.overlaps(bounds("mapCredit")))
+        assertFalse(style.overlaps(bounds("mapPanel")))
+        click("mark-p01")
+        node("locationForm").assertIsDisplayed()
+        back()
+        if (sidePanel) {
+            click("fullMap")
+            compose.onNodeWithTag("mapPanel").assertDoesNotExist()
+            click("fullMap")
+        } else {
+            node("mapPanel").performTouchInput { swipe(center, center + Offset(0f, height * 1.5f), 400) }
+            waitFor { model.places.panel == 0 }
+        }
+        checkPanel()
+    }
+
+    @Test fun mapFitsOutlyingVenueAndOpensCoincidentBranches() {
+        val data = JSONObject(sample)
+        val rows = JSONArray()
+        val names = listOf("万达影城（高新店）", "万达影城（城北店）", "星光影城", "远郊电影院")
+        for ((i, name) in names.withIndex()) {
+            rows.put(data.getJSONArray("records").getJSONObject(i).put("region", "西安").put("cinema", name))
+        }
+        rows.put(data.getJSONArray("records").getJSONObject(4).put("region", "西安").put("cinema", names.first()))
+        var snapshot = data.put("records", rows).toString()
+        for ((i, name) in names.withIndex()) {
+            val lon = if (i == names.lastIndex) 109.58 else 108.92
+            snapshot = correctCinemaLocation(snapshot, "西安", name,
+                """{"name":"$name","address":"分店$i","latitude":34.25,"longitude":$lon}""", 1700000000100L)
+        }
+        launch(snapshot)
+        click("cities"); click("map-西安")
+        text("重试街道图")
+        val far = "pin-西安\n${names.last()}"
+        val cluster = "cluster-西安\n${names.first()}"
+        node(far).assertIsDisplayed()
+        node(cluster).performTouchInput { click(center) }
+        click("pin-西安\n${names[1]}")
+        text("分店1")
+        assertEquals("西安\n${names[1]}", model.places.selected)
+        compose.onNodeWithTag(far).assertDoesNotExist()
+        click("fitMap")
+        node(far).assertIsDisplayed()
+        node(cluster).assertIsDisplayed()
+        assertNull(model.places.selected)
+    }
+
+    @Test fun retryPlacesThenConfirmFromMapWithSavedCandidates() {
+        val data = JSONObject(sample)
+        val records = data.getJSONArray("records")
+        val other = records.getJSONObject(2)
+        offline.writeText("1")
+        launch(data.put("records", JSONArray().put(records.getJSONObject(0)).put(other)).toString())
+        click("cities"); click("map-北京")
+        node("retryPlaces").assertIsDisplayed()
+        offline.delete()
+        click("retryPlaces")
+        text("自动匹配")
+        text("需要确认位置")
+        compose.onNodeWithTag("retryPlaces").assertDoesNotExist()
+        val key = "北京\n" + other.getString("cinema")
+        compose.onNodeWithTag("pin-$key").assertDoesNotExist()
+        offline.writeText("1")
+        click("mark-p03")
+        node("pickPlace-0").assertExists()
+        node("latitude").performTextReplacement("39.95")
+        node("longitude").performTextReplacement("116.42")
+        click("savePlace")
+        node("pin-$key").assertIsDisplayed()
+        assertEquals(Page.Map, model.state.value.screens.last())
+        assertEquals(key, model.places.selected)
+        assertFalse(key in model.places.candidates)
+        assertEquals(39.95, locations().getJSONObject(key).getJSONObject("location").getDouble("latitude"), 1e-8)
     }
 
     @Test fun manualLocationWhileOfflineAndResetAfterRestart() {

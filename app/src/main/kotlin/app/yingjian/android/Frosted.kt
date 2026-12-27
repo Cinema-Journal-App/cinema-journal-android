@@ -1,6 +1,6 @@
 package app.yingjian.android
 
-import androidx.compose.animation.core.EaseInCubic
+import androidx.compose.animation.core.EaseInOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
@@ -14,9 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
-import dev.chrisbanes.haze.HazePerformanceMode
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurDefaults
@@ -25,32 +25,35 @@ import dev.chrisbanes.haze.blur.hazeBlur
 
 internal val LocalContentBackdrop = staticCompositionLocalOf<HazeState?> { null }
 
-enum class FrostKind { ThinPaper, PaperTint, Toolbar, DarkStage, DeepPageNumber, Menu }
+enum class FrostKind { ThinPaper, PaperTint, Toolbar, HeaderControl, DarkStage, DeepPageNumber, Menu }
 
-// 列表在字标下方保持虚化，向下逐渐露出清晰的票根和海报。
+// 顶栏中线以上保持虚化，向下逐渐露出清晰的列表和地图。
 @Composable
 internal fun Modifier.frostedHeader(source: HazeState): Modifier {
     val paper = colors.paper
+    val top = topInset
+    val center = with(LocalDensity.current) { (top + barHeight / 2).toPx() }
     val blur = HazeBlurDefaults.isBlurEnabledByDefault()
     val glass = if (blur) {
-        val style = remember(paper) {
+        val style = remember(paper, center) {
             HazeBlurStyle {
                 backgroundColor(paper)
-                blurRadius(18.dp)
+                blurRadius(20.dp)
                 noiseFactor(0f)
-                progressive(HazeProgressive.verticalGradient(easing = EaseInCubic, startIntensity = 1f, endIntensity = 0f))
-                // 下沿逐渐切回原图，避免降采样的纹理和清晰海报之间出现横线。
-                mask(Brush.verticalGradient(.84f to Color.Black, 1f to Color.Transparent))
+                progressive(HazeProgressive.verticalGradient(easing = EaseInOut, startY = center,
+                    startIntensity = 1f, endIntensity = 0f))
+                mask(Brush.verticalGradient(.48f to Color.Black, .72f to Color.Black.copy(.75f),
+                    .92f to Color.Black.copy(.12f), 1f to Color.Transparent,
+                    startY = center))
             }
         }
-        hazeBlur(HazeInput.Sources(source), style, performanceMode = HazePerformanceMode.Performance,
-            expandLayerBounds = false)
+        hazeBlur(HazeInput.Sources(source), style)
     } else this
     val shade = remember(paper, blur) {
         Brush.verticalGradient(
-            0f to paper, .50f to paper.copy(if (blur) .87f else .98f),
-            .70f to paper.copy(if (blur) .80f else .92f),
-            .80f to paper.copy(.65f), .92f to paper.copy(.25f), 1f to paper.copy(0f)
+            0f to paper.copy(if (blur) .88f else 1f), .48f to paper.copy(if (blur) .68f else .98f),
+            .62f to paper.copy(if (blur) .57f else .90f), .75f to paper.copy(if (blur) .32f else .52f),
+            .90f to paper.copy(.07f), 1f to paper.copy(0f)
         )
     }
     return glass.background(shade)
@@ -71,7 +74,9 @@ fun Modifier.frostedSurface(
         darkGlass -> Color(0xff1a1816)
         else -> palette.surface
     }
-    val blur = source != null && !forceTintOnly && HazeBlurDefaults.isBlurEnabledByDefault()
+    // 整条顶栏已虚化时，按钮只在其上叠加着色和高光。
+    val onGlass = kind == FrostKind.HeaderControl
+    val blur = !onGlass && source != null && !forceTintOnly && HazeBlurDefaults.isBlurEnabledByDefault()
     val glass = if (blur) {
         val style = remember(paper) {
             HazeBlurStyle {
@@ -83,8 +88,8 @@ fun Modifier.frostedSurface(
         Modifier.hazeBlur(HazeInput.Sources(source), style)
     } else Modifier
     // 两套主题共用一层着色和高光。无法取样时以当前纸面代替背景。
-    val tint = base.copy(alpha = .50f)
-    val fill = if (blur) tint else tint.compositeOver(paper)
+    val tint = base.copy(alpha = if (onGlass) .63f else .50f)
+    val fill = if (blur || onGlass) tint else tint.compositeOver(paper)
     val highlight = lerp(base, Color.White, .35f)
     val ink = if (darkGlass) Color.White else palette.ink
     val rim = remember(highlight, ink) {

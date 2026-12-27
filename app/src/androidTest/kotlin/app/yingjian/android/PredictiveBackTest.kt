@@ -1406,6 +1406,29 @@ class PredictiveBackTest {
         }
     }
 
+    @Test fun wideHeaderKeepsButtonsAboveTheFrostedFeed() {
+        Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 31)
+        val feed = node("feed")
+        Assume.assumeTrue(feed.getUnclippedBoundsInRoot().run { right - left } >= 600.dp)
+        compose.runOnIdle { model.changeTheme(Appearance.Light) }
+        settle()
+        val id = model.state.value.shelf!!.library.featured.first().id
+        val hero = node("featured-$id")
+        val stats = node("stats").fetchSemanticsNode().boundsInRoot
+        val search = node("search").fetchSemanticsNode().boundsInRoot
+        val dy = hero.fetchSemanticsNode().boundsInRoot.top + stats.height / 2
+        feed.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, dy) }
+        settle()
+        val card = hero.fetchSemanticsNode().boundsInRoot
+        assertTrue(card.contains(stats.center) && card.contains(search.center))
+        // 深色轮播滑到顶栏下方时，浅色按钮应比旁边的磨砂底更亮。取图标上方的空白处。
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val y = (stats.top + stats.height * .20f).roundToInt()
+        fun light(x: Float) = android.graphics.Color.luminance(image.getPixel(x.roundToInt(), y))
+        assertTrue("统计按钮被深色轮播染暗", light(stats.center.x) > light(stats.right + stats.width * .4f))
+        assertTrue("右侧按钮组被深色轮播染暗", light(search.center.x) > light(search.left - search.width * .4f))
+    }
+
     @Test fun returningCoverPassesUnderHomeToolbar() {
         Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
         click("more")
