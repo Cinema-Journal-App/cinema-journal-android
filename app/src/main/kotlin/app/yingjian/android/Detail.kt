@@ -397,16 +397,17 @@ private fun DetailPage(
     film: Film, flyingId: State<String?>, model: JournalModel, revision: Int, remove: (Film) -> Unit,
     pull: DetailPullState, scroll: ScrollState, infoAlpha: () -> Float, onPosterBounds: (Rect) -> Unit
 ) {
-    val posterAction = Modifier.testTag("detailPoster").clickable(onClickLabel = "更换海报") {
-        model.pickPoster(film.record.title)
-    }
+    val posterAction = Modifier.testTag("detailPoster")
+        .clickable(interactionSource = null, indication = ripple(color = Color.White), onClickLabel = "更换海报") {
+            model.pickPoster(film.record.title)
+        }
     BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(pull.connection(scroll))) {
         val safe = WindowInsets.safeDrawing.asPaddingValues()
         val direction = LocalLayoutDirection.current
         val available = maxWidth - safe.calculateLeftPadding(direction) - safe.calculateRightPadding(direction)
         val wide = available >= 768.dp
         val narrow = available < 320.dp
-        val poster = posterAction.width(if (wide) 320.dp else if (narrow) minOf(available * .54f, maxHeight * .32f) else 210.dp).aspectRatio(2f / 3)
+        val poster = Modifier.width(if (wide) 320.dp else if (narrow) minOf(available * .54f, maxHeight * .32f) else 210.dp).aspectRatio(2f / 3)
             .onGloballyPositioned { if (it.isAttached) onPosterBounds(it.boundsInWindow(clipBounds = false)) }
             .graphicsLayer { alpha = if (flyingId.value == film.id) 0f else 1f }
         Column(Modifier.fillMaxSize()
@@ -414,14 +415,14 @@ private fun DetailPage(
             .padding(top = 72.dp, bottom = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (wide) {
                 Row(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp,Alignment.CenterHorizontally)) {
-                    Poster(film, poster, radius = 15.dp, shadow = 23.dp, size = 500)
+                    Poster(film, poster, radius = 15.dp, shadow = 23.dp, size = 500, surface = posterAction)
                     Column(Modifier.widthIn(max = 520.dp).weight(1f, fill = false).graphicsLayer { alpha = infoAlpha() },
                         horizontalAlignment = Alignment.Start) {
                         TicketInfo(film, model, revision, remove, wide = true)
                     }
                 }
             } else {
-                Poster(film, poster, radius = 13.dp, shadow = 24.dp, size = 500)
+                Poster(film, poster, radius = 13.dp, shadow = 24.dp, size = 500, surface = posterAction)
                 Spacer(Modifier.height(if (narrow) 14.dp else 26.dp))
                 Column(Modifier.widthIn(max = 520.dp).graphicsLayer { alpha = infoAlpha() },
                     horizontalAlignment = Alignment.CenterHorizontally) { TicketInfo(film, model, revision, remove, narrow = narrow) }

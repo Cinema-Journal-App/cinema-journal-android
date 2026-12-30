@@ -8,7 +8,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -136,15 +135,24 @@ internal fun MapMarkers(pins: List<MapPin>, selected: String?, area: Rect, size:
     fun open(marker: Marker) {
         if (marker.members.size > 1) expanded = marker.pin.key else pick(marker.pin)
     }
-    // 地图接收完整手势。确认是轻点后再命中标记，从气泡起手也能平移和缩放。
+    fun markerAt(point: Offset) = markers.find { it.pin.count > 0 && it.bounds.contains(point) }
+        ?: markers.minByOrNull { (it.origin - point).getDistanceSquared() }
+            ?.takeIf { it.pin.count > 0 && (it.origin - point).getDistance() < 12 * density.density }
     val hit by rememberUpdatedState { point: Offset ->
-        val marker = markers.find { it.pin.count > 0 && it.bounds.contains(point) }
-            ?: markers.minByOrNull { (it.origin - point).getDistanceSquared() }
-                ?.takeIf { it.pin.count > 0 && (it.origin - point).getDistance() < 12 * density.density }
+        val marker = markerAt(point)
         if (marker != null) open(marker)
         marker != null
     }
-    map({ hit(it) }, markers.map { it.bounds })
+    // 从气泡起手也能平移和缩放，只有按住聚合点后才接管手势。
+    val slide = remember { MenuSlide() }
+    val close = { expanded = null }
+    Box(Modifier.fillMaxSize().menuPress(slide, close) { point ->
+        val group = markerAt(point)?.takeIf { it.members.size > 1 }
+        if (group != null) open(group)
+        group != null
+    }) {
+        map({ hit(it) }, markers.map { it.bounds })
+    }
     val accent = colors.accent
     androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
         for (m in markers) if (m.origin != m.bounds.center) {
@@ -195,10 +203,10 @@ internal fun MapMarkers(pins: List<MapPin>, selected: String?, area: Rect, size:
                     }
                 }
             }
-            if (group) JournalMenu(expanded == pin.key, { expanded = null }, Modifier.heightIn(max = 340.dp)) {
-                for (member in marker.members) DropdownMenuItem(
+            if (group) JournalMenuPopup(expanded == pin.key, close, slide, Modifier.heightIn(max = 340.dp), marker.bounds) {
+                for (member in marker.members) JournalMenuItem(
                     text = { Text(member.label, Modifier.padding(vertical = 8.dp), fontSize = 14.sp, lineHeight = 19.sp) },
-                    onClick = { expanded = null; pick(member) },
+                    onClick = { close(); pick(member) },
                     modifier = Modifier.testTag("pin-${member.key}"),
                     leadingIcon = member.venue?.let { { VenueMark(it, 30.dp) } },
                     trailingIcon = { Text("${member.count} 场", color = colors.muted, fontSize = 12.sp) })

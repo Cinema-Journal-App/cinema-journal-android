@@ -8,6 +8,7 @@ import android.text.TextUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -21,6 +22,7 @@ import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,12 +41,13 @@ import androidx.compose.ui.unit.*
 @Composable
 fun Poster(
     film: Film, modifier: Modifier, radius: Dp = 10.dp, shadow: Dp = 6.dp,
-    size: Int = 342
+    size: Int = 342, surface: Modifier = Modifier
 ) {
     val shape = RoundedCornerShape(radius)
     val cover = modifier.shadow(shadow, shape, clip = true)
         .background(Brush.verticalGradient(listOf(hex(film.topColor), hex(film.bottomColor))))
         .border(.6.dp, Color.White.copy(alpha = .12f), shape)
+        .then(surface)
         .clearAndSetSemantics { contentDescription = film.record.title }
     Box(cover.posterLettering(film)) {
         CoverImage(film.poster?.poster, size, Modifier.matchParentSize())
@@ -82,11 +85,23 @@ private fun Upcoming(modifier: Modifier) {
         color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
 }
 
+private fun Modifier.recordClick(
+    film: Film, interaction: MutableInteractionSource, onLongClick: (() -> Unit)?, onClick: () -> Unit
+) = combinedClickable(interactionSource = interaction, indication = null, onClickLabel = "查看场次",
+    onLongClickLabel = if (onLongClick == null) null else "管理场次", onLongClick = onLongClick, onClick = onClick)
+    .clearAndSetSemantics { contentDescription = film.spokenSummary }
+
 @Composable
-fun PosterTile(film: Film, modifier: Modifier, reducedMotion: Boolean = true) {
-    Column(modifier.clearAndSetSemantics { contentDescription = film.spokenSummary }) {
+fun PosterTile(
+    film: Film, modifier: Modifier, reducedMotion: Boolean = true,
+    onLongClick: (() -> Unit)? = null, onClick: () -> Unit
+) {
+    // 片名和日期与海报共用热区，按压只点亮海报，阴影和文字保持原样。
+    val interaction = remember { MutableInteractionSource() }
+    Column(modifier.recordClick(film, interaction, onLongClick, onClick)) {
         Box {
-            Poster(film, Modifier.fillMaxWidth().aspectRatio(2f/3).posterFlight(film.id))
+            Poster(film, Modifier.fillMaxWidth().aspectRatio(2f/3).posterFlight(film.id),
+                surface = Modifier.indication(interaction, ripple(bounded = false, color = Color.White)))
             if (film.upcoming) Upcoming(Modifier.align(Alignment.TopEnd))
         }
         Spacer(Modifier.height(8.dp))
@@ -213,14 +228,11 @@ fun TicketCard(
     val focused = interaction.collectIsFocusedAsState()
     val tint = colors.ink.copy(alpha = .085f)
     Row(modifier.height(height).tearStub(film.id, stub).ticketPaper(true, stub)
-        .combinedClickable(interactionSource = interaction, indication = null, onClickLabel = "查看场次",
-            onLongClickLabel = if (onLongClick == null) null else "管理场次",
-            onLongClick = onLongClick, onClick = onClick)
+        .recordClick(film, interaction, onLongClick, onClick)
         .drawWithContent {
             drawContent()
             if (pressed.value || focused.value) drawRect(tint)
-        }
-        .clearAndSetSemantics { contentDescription = film.spokenSummary }) {
+        }) {
         TicketCover(film, Modifier.fillMaxHeight().width(cover)
             .posterFlight(film.id, sourceCorner = colors.sideTicket, endCorner = 0.dp))
         Column(Modifier.fillMaxHeight().weight(1f)

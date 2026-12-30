@@ -2,6 +2,7 @@ package app.yingjian.android
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -102,22 +103,32 @@ internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: (
                     }
                     nodes.forEachIndexed { i, p ->
                         if (i == selected) drawLine(tone.copy(.45f), Offset(p.x, 0f), Offset(p.x, h), 1.dp.toPx())
-                        if (spend) {
-                            if (values[i] > 0 || i == selected) drawCircle(tone, (if (i == selected) 5.dp else 3.dp).toPx(), p)
-                        } else if (values[i] > 0) {
-                            val bw = min(w * .62f, 34.dp.toPx())
-                            drawRoundRect(tone.copy(if (selected == i || chosen == null) 1f else .36f),
-                                p - Offset(bw / 2, 0f), Size(bw, h - p.y), CornerRadius(min(4.dp.toPx(), bw / 3)))
+                        if (spend && (values[i] > 0 || i == selected)) {
+                            drawCircle(tone, (if (i == selected) 5.dp else 3.dp).toPx(), p)
                         }
                     }
                 }
                 Row {
+                    val barWidth = minOf(spacing * .62f, 34.dp)
+                    val barShape = RoundedCornerShape(minOf(4.dp, barWidth / 3))
+                    val diameter = minOf(spacing, 22.dp)
                     points.forEachIndexed { i, p ->
+                        val interaction = remember { MutableInteractionSource() }
+                        val barHeight = height * (values[i] / limit)
                         Box(Modifier.weight(1f).height(height + 22.dp).testTag("$name-$i")
                             .clearAndSetSemantics {
                                 contentDescription = "${p.label}，${p.count} 场，人民币 ${p.cnySpend} 元"
                                 onClick { selected = if (selected == i) -1 else i; true }
-                            }.clickable { selected = if (selected == i) -1 else i }, contentAlignment = Alignment.BottomCenter) {
+                            }.clickable(interaction, indication = null) { selected = if (selected == i) -1 else i },
+                            contentAlignment = Alignment.BottomCenter) {
+                            if (!spend && values[i] > 0) {
+                                Spacer(Modifier.padding(bottom = 22.dp).size(barWidth, barHeight).clip(barShape)
+                                    .background(tone.copy(if (selected == i || chosen == null) 1f else .36f))
+                                    .indication(interaction, ripple(bounded = false, color = if (distribution) Color.White else Color.Black)))
+                            } else {
+                                Spacer(Modifier.align(Alignment.TopCenter).offset(y = height - barHeight - diameter / 2)
+                                    .size(diameter).clip(CircleShape).indication(interaction, ripple(bounded = false, color = tone)))
+                            }
                             if (i % stride == 0) Text((p.year ?: p.month).toString(), maxLines = 1,
                                 fontSize = 10.sp, color = if (i == selected) colors.accent else colors.muted)
                         }

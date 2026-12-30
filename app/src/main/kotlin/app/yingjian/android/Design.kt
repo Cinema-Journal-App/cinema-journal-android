@@ -7,6 +7,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -14,12 +19,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -38,6 +47,44 @@ import kotlin.math.roundToInt
 fun hex(s: String) = Color(s.toColorInt())
 val serif = FontFamily.Serif
 val mono = FontFamily.Monospace
+internal val rowShape = RoundedCornerShape(12.dp)
+
+// 留白也能点，水波纹只在内层胶囊中从中心展开。
+@Composable
+internal fun Modifier.pillClick(
+    inset: PaddingValues = PaddingValues(vertical = 6.dp), onClick: () -> Unit
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    return clickable(interactionSource = interaction, indication = null, onClick = onClick)
+        .padding(inset).clip(CircleShape).indication(interaction, ripple(bounded = false))
+}
+
+// 无底色的文字入口按内容宽度高亮，保留整列热区和字形边缘。
+@Composable
+internal fun Modifier.labelClick(
+    enabled: Boolean = true, onClickLabel: String? = null, onClick: () -> Unit
+): Modifier {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed = interaction.collectIsPressedAsState()
+    val focused = interaction.collectIsFocusedAsState()
+    val tint = colors.ink.copy(alpha = .09f)
+    return clickable(interaction, indication = null, enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
+        .wrapContentWidth(Alignment.Start).drawBehind {
+            if (pressed.value || focused.value) inset(-5.dp.toPx(), -2.dp.toPx()) {
+                drawRoundRect(tint, cornerRadius = CornerRadius(10.dp.toPx()))
+            }
+        }
+}
+
+@Composable
+internal fun JournalMenuItem(
+    text: @Composable () -> Unit, onClick: () -> Unit, modifier: Modifier = Modifier,
+    opensSubmenu: Boolean = false, leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null
+) {
+    DropdownMenuItem(text, onClick, modifier.clip(RoundedCornerShape(16.dp)).menuOption(onClick, opensSubmenu),
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon)
+}
 
 @Immutable
 class Palette(tokens: JSONObject, val dark: Boolean) {

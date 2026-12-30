@@ -110,8 +110,8 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
 @Composable
 private fun FilterChip(label: String, active: Boolean, tag: String, menu: Boolean = false, click: () -> Unit) {
     val tint = if (active) colors.accent else colors.ink
-    Row(Modifier.heightIn(min = 44.dp).testTag(tag).clip(CircleShape).clickable(onClick = click)
-        .padding(vertical = 6.dp).background(if (active) tint.copy(alpha = .14f) else colors.surface, CircleShape)
+    Row(Modifier.heightIn(min = 44.dp).testTag(tag).pillClick(onClick = click)
+        .background(if (active) tint.copy(alpha = .14f) else colors.surface)
         .border(1.dp, if (active) tint.copy(alpha = .46f) else colors.line, CircleShape)
         .padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -126,22 +126,20 @@ private fun FilterChip(label: String, active: Boolean, tag: String, menu: Boolea
 @Composable
 fun Choices(label: String, all: String?, selected: String?, options: List<String>,
             display: (String) -> String = { it }, choose: (String?) -> Unit) {
-    var open by remember { mutableStateOf(false) }
     val manager = LocalFocusManager.current
-    Box {
+    JournalMenu(Modifier.heightIn(max = 384.dp).widthIn(max = 310.dp), onOpen = { manager.clearFocus() }, anchor = { open ->
         val text = selected?.let(display)
         val caption = if (text != null && label == "影院" && text.length > 8) text.take(7) + "…" else text
-        FilterChip(caption ?: label, selected != null, "filter-$label", true) { manager.clearFocus(); open = true }
-        JournalMenu(open, { open = false }, Modifier.heightIn(max = 384.dp).widthIn(max = 310.dp)) {
-            for (option in listOfNotNull(all) + options) {
-                val item = option.takeUnless { it == all }
-                val title = item?.let(display) ?: option
-                DropdownMenuItem(text = { Text(title, fontSize = 15.sp) },
-                    modifier = Modifier.testTag("choose-$title"),
-                    trailingIcon = { if (item == (selected ?: if (all == null) options.first() else null))
-                        Icon(Icons.Default.Check, "已选", tint = colors.accent) },
-                    onClick = { open = false; choose(item) })
-            }
+        FilterChip(caption ?: label, selected != null, "filter-$label", true, open)
+    }) { close ->
+        for (option in listOfNotNull(all) + options) {
+            val item = option.takeUnless { it == all }
+            val title = item?.let(display) ?: option
+            JournalMenuItem(text = { Text(title, fontSize = 15.sp) },
+                modifier = Modifier.testTag("choose-$title"),
+                trailingIcon = { if (item == (selected ?: if (all == null) options.first() else null))
+                    Icon(Icons.Default.Check, "已选", tint = colors.accent) },
+                onClick = { close(); choose(item) })
         }
     }
 }
@@ -275,7 +273,7 @@ internal fun ResultGrid(results: Results, ui: JournalState, model: JournalModel,
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(colors.card)).background(colors.surface)) {
                         results.cinemas.forEachIndexed { i, c ->
                             if (i > 0) HorizontalDivider(Modifier.padding(start = 66.dp), color = colors.line)
-                            Row(Modifier.fillMaxWidth().testTag("cinema-${c.name}").clickable {
+                            Row(Modifier.fillMaxWidth().testTag("cinema-${c.name}").clip(rowShape).clickable {
                                 manager.clearFocus(); model.cinema("${c.region}\n${c.name}")
                             }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -306,7 +304,7 @@ internal fun ResultGrid(results: Results, ui: JournalState, model: JournalModel,
                     model.openResult(id, ids)
                 }
                 if (tickets) TicketCard(film, layout.wide, layout.tileWidth, tile, onClick = open)
-                else PosterTile(film, tile.clickable(onClickLabel = "查看场次", onClick = open))
+                else PosterTile(film, tile, onClick = open)
             }
         }
     }

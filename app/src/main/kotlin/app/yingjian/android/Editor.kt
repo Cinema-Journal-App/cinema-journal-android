@@ -230,19 +230,17 @@ fun Editor(ui: JournalState, model: JournalModel) {
             FieldGroup("票价与备注") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Entry("price","票价",draft.priceText,"留空表示未知", Modifier.weight(1f).field(price, note), amount = true) { model.revise(draft.copy(priceText = it)) }
-                    var currencyMenu by remember { mutableStateOf(false) }
-                    Box {
-                        TextButton({ currencyMenu = true }, Modifier.testTag("currency")) {
+                    JournalMenu(anchor = { open ->
+                        TextButton(open, Modifier.testTag("currency")) {
                             Text(draft.currency)
                             Icon(Icons.Default.ArrowDropDown, "选择币种")
                         }
-                        JournalMenu(currencyMenu, { currencyMenu = false }) {
-                            for ((i,code) in options.currencies.withIndex()) {
-                                DropdownMenuItem(text = { Text(options.currencyNames[i]) }, onClick = {
-                                    model.revise(draft.copy(currency = code))
-                                    currencyMenu = false
-                                })
-                            }
+                    }) { close ->
+                        for ((i,code) in options.currencies.withIndex()) {
+                            JournalMenuItem(text = { Text(options.currencyNames[i]) }, onClick = {
+                                model.revise(draft.copy(currency = code))
+                                close()
+                            })
                         }
                     }
                 }

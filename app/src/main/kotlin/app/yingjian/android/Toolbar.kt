@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.PathParser
@@ -182,15 +183,18 @@ internal fun Modifier.barSurface(kind: FrostKind): Modifier {
 
 @Composable
 private fun Modifier.barClick(
-    onClick: () -> Unit, enabled: Boolean = true, longLabel: String? = null, onLongClick: (() -> Unit)? = null
+    onClick: () -> Unit, enabled: Boolean = true, longLabel: String? = null, onLongClick: (() -> Unit)? = null,
+    tint: Color = colors.ink
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
     val down = interaction.collectIsPressedAsState()
     val focused = interaction.collectIsFocusedAsState()
-    val ink = colors.ink.copy(.10f)
+    val ink = tint.copy(.10f)
     return then(LocalBarInput.current).drawWithContent {
         drawContent()
-        if (down.value || focused.value) drawRoundRect(ink, cornerRadius = CornerRadius(size.height / 2))
+        if (down.value || focused.value) inset(2.dp.toPx()) {
+            drawRoundRect(ink, cornerRadius = CornerRadius(size.height / 2))
+        }
     }.combinedClickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
         onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick)
 }
@@ -213,7 +217,7 @@ internal fun BarButton(
     longLabel: String? = null, onLongClick: (() -> Unit)? = null, badge: Boolean = false
 ) {
     Box(modifier.size(48.dp).semantics { contentDescription = label }
-        .barClick(onClick, longLabel = longLabel, onLongClick = onLongClick),
+        .barClick(onClick, longLabel = longLabel, onLongClick = onLongClick, tint = tint),
         contentAlignment = Alignment.Center) {
         if (!grouped) Spacer(Modifier.size(44.dp).barSurface(kind))
         symbol.Draw(tint = tint)

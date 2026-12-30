@@ -114,9 +114,8 @@ private fun VenueLine(v: Venue, hint: String, modifier: Modifier, trailing: @Com
 
 @Composable
 private fun CityFilter(label: String, count: Int?, active: Boolean, tag: String, action: () -> Unit) {
-    Row(Modifier.heightIn(min = 44.dp).testTag(tag).clip(CircleShape).clickable(onClick = action)
-        .semantics { selected = active }.padding(vertical = 6.dp)
-        .background(if (active) colors.amber else colors.surface, CircleShape)
+    Row(Modifier.heightIn(min = 44.dp).testTag(tag).semantics { selected = active }
+        .pillClick(onClick = action).background(if (active) colors.amber else colors.surface)
         .border(.7.dp, if (active) colors.amber else colors.line, CircleShape)
         .padding(vertical = 6.dp, horizontal = 13.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = if (active) Color.Black else colors.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium)
@@ -138,23 +137,23 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
     val places = model.places
     val f = places.filter
     val manager = LocalFocusManager.current
-    var menu by remember { mutableStateOf(false) }
     var search by rememberSaveable { mutableStateOf(f.query.isNotEmpty()) }
     ToolHeader("影院总览", model) {
-        BarButton(BarSymbol.Sort, "排序与搜索", { menu = true }, Modifier.testTag("venueMenu"))
-        JournalMenu(menu, { menu = false }) {
+        JournalMenu(anchor = { open ->
+            BarButton(BarSymbol.Sort, "排序与搜索", open, Modifier.testTag("venueMenu"))
+        }) { close ->
             for ((sort, label) in listOf("visits" to "去的次数", "recent" to "最近去过", "name" to "影院名称")) {
-                DropdownMenuItem({ Text(label) }, {
-                    menu = false
+                JournalMenuItem({ Text(label) }, {
+                    close()
                     places.filter = f.copy(sort = sort)
                 }, trailingIcon = { if (f.sort == sort) Icon(Icons.Default.Check, "已选") })
             }
             HorizontalDivider()
-            DropdownMenuItem({ Text(if (search) "关闭搜索" else "搜索影院") }, {
-                menu = false; search = !search
+            JournalMenuItem({ Text(if (search) "关闭搜索" else "搜索影院") }, {
+                close(); search = !search
                 if (!search) places.filter = f.copy(query = "")
             }, leadingIcon = { BarSymbol.Search.Draw(Modifier.size(20.dp)) })
-            DropdownMenuItem({ Text("观影地图") }, { menu = false; model.venues(Page.Map) },
+            JournalMenuItem({ Text("观影地图") }, { close(); model.venues(Page.Map) },
                 leadingIcon = { Icon(Icons.Default.LocationOn, null) })
         }
     }
@@ -168,7 +167,7 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
             Row(Modifier.padding(bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(34.dp)) {
                 TinyStat(d.count.toString(), "家影院", large = true)
                 TinyStat(d.cities.size.toString(), "座城市", large = true,
-                    modifier = Modifier.testTag("venueMap").clickable { model.venues(Page.Map) })
+                    modifier = Modifier.testTag("venueMap").labelClick { model.venues(Page.Map) })
                 TinyStat(d.chainCount.toString(), "个院线", large = true)
             }
         }
@@ -176,7 +175,9 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
             val v = d.venues.first()
             Row(Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(colors.card))
                 .background(Brush.horizontalGradient(listOf(hex("#1869AB"), hex("#234567"), hex("#1C1B1A"))))
-                .testTag("mostVisited").clickable { model.cinema(v.key) }.padding(16.dp),
+                .testTag("mostVisited").clickable(interactionSource = null, indication = ripple(color = Color.White)) {
+                    model.cinema(v.key)
+                }.padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
                 VenueMark(v, 49.dp)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -247,7 +248,7 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
                 val bottom = if (i == group.keys.lastIndex) colors.card else 0.dp
                 Column(Modifier.clip(RoundedCornerShape(top, top, bottom, bottom)).background(colors.surface)) {
                     VenueLine(v, "${v.region.ifEmpty { "没填城市" }} · 最近 ${v.lastDate}",
-                        Modifier.testTag("venue-${v.ids.first()}").clickable { model.cinema(key) }) {
+                        Modifier.testTag("venue-${v.ids.first()}").clip(rowShape).clickable { model.cinema(key) }) {
                         TinyStat(v.ids.size.toString(), "场")
                     }
                     if (bottom == 0.dp) HorizontalDivider(Modifier.padding(start = 67.dp), color = colors.line)
@@ -274,7 +275,7 @@ private fun Merges(proposals: List<Proposal>, desk: VenueDesk, model: JournalMod
                     fontSize = 14.sp, color = colors.accent, fontWeight = FontWeight.Bold)
                 for ((index, v) in rows.withIndex()) {
                     if (index > 0) HorizontalDivider(color = colors.line)
-                    Row(Modifier.fillMaxWidth().clickable { keepName = v.name }
+                    Row(Modifier.fillMaxWidth().clip(rowShape).clickable { keepName = v.name }
                         .semantics { selected = keepName == v.name }.padding(vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(keepName == v.name, null)
@@ -343,13 +344,13 @@ private fun Breakdown(title: String, values: List<Frequency>) {
 
 @Composable
 private fun VenueDetail(v: Venue, library: Library, model: JournalModel, columns: PosterColumns) {
-    var menu by remember { mutableStateOf(false) }
     ToolHeader("", model) {
-        BarButton(BarSymbol.More, "整理影院", { menu = true }, Modifier.testTag("cinemaMenu"))
-        JournalMenu(menu, { menu = false }) {
+        JournalMenu(anchor = { open ->
+            BarButton(BarSymbol.More, "整理影院", open, Modifier.testTag("cinemaMenu"))
+        }) { close ->
             for (change in listOf(Change.Rename, Change.Combine, Change.Region)) {
                 if (v.unknown && change == Change.Region) continue
-                DropdownMenuItem({ Text(change.label) }, { menu = false; model.reviseCinema(VenueTask(change, v)) },
+                JournalMenuItem({ Text(change.label) }, { close(); model.reviseCinema(VenueTask(change, v)) },
                     Modifier.testTag("change-$change"))
             }
         }
@@ -458,8 +459,9 @@ private fun VenueRecords(v: Venue, library: Library, model: JournalModel, layout
                 }
             }
             items(movies, key = { it.id }) { film ->
-                PosterTile(film, Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("result-${film.id}")
-                    .clickable { model.openResult(film.id, v.ids) })
+                PosterTile(film, Modifier.fillMaxWidth().padding(bottom = 14.dp).testTag("result-${film.id}")) {
+                    model.openResult(film.id, v.ids)
+                }
             }
         }
     }
@@ -495,7 +497,7 @@ private fun ColumnScope.ChangeVenue(task: VenueTask, d: VenueDesk, library: Libr
                     if (others.isEmpty()) item { Text("没有找到同城影院", color = colors.muted) }
                     items(others, key = { it.key }) { other ->
                         VenueLine(other, "${other.region} · ${other.ids.size} 场",
-                            Modifier.testTag("mergeInto-${other.ids.first()}").clickable { manager.clearFocus(); target = other.name }) {
+                            Modifier.testTag("mergeInto-${other.ids.first()}").clip(rowShape).clickable { manager.clearFocus(); target = other.name }) {
                             RadioButton(other.name == target, null)
                         }
                     }

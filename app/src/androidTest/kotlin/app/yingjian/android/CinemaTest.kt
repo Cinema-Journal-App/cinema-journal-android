@@ -2,6 +2,7 @@ package app.yingjian.android
 
 import app.yingjian.core.correctCinemaLocation
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -351,7 +352,8 @@ class CinemaTest {
         assertFalse(style.overlaps(bounds("fullMap")))
         assertFalse(style.overlaps(bounds("cityCaption")))
         assertFalse(style.overlaps(bounds("mapCredit")))
-        assertFalse(style.overlaps(bounds("mapPanel")))
+        val panel = bounds("mapPanel")
+        assertFalse("切图按钮 $style 与列表 $panel 重叠", style.overlaps(panel))
         click("mark-p01")
         node("locationForm").assertIsDisplayed()
         back()
@@ -393,8 +395,16 @@ class CinemaTest {
         compose.onNodeWithTag(far).assertDoesNotExist()
         click("fitMap")
         node(far).assertIsDisplayed()
-        node(cluster).assertIsDisplayed()
+        val group = node(cluster).assertIsDisplayed()
         assertNull(model.places.selected)
+
+        group.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        val branch = node("pin-西安\n${names[2]}").assertIsDisplayed().fetchSemanticsNode()
+        val target = branch.positionOnScreen + branch.boundsInRoot.size.center - group.fetchSemanticsNode().positionOnScreen
+        group.performTouchInput { moveTo(target); up() }
+        text("分店2")
+        assertEquals("西安\n${names[2]}", model.places.selected)
     }
 
     @Test fun retryPlacesThenConfirmFromMapWithSavedCandidates() {

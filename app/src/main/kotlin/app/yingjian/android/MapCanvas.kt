@@ -3,12 +3,15 @@ package app.yingjian.android
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -328,18 +331,20 @@ internal fun MapCanvas(pins: List<MapPin>, focus: CinemaPoint?, selected: String
             .padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (canSwitch) CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
                 val action = when { online -> "轮廓图"; failed -> "重试街道图"; else -> "街道图" }
-                Box(Modifier.fillMaxHeight().testTag("switchMap").clickable(onClickLabel = "切换到$action") {
+                val interaction = remember { MutableInteractionSource() }
+                Box(Modifier.fillMaxHeight().testTag("switchMap").clickable(interaction, indication = null, onClickLabel = "切换到$action") {
                     street = !street
                     failed = false
                 }, contentAlignment = Alignment.Center) {
                     Text(action, Modifier.shadow(2.dp, CircleShape).frostedSurface(FrostKind.Toolbar, CircleShape)
+                        .indication(interaction, ripple(bounded = false))
                         .padding(horizontal = 13.dp, vertical = 7.dp), fontSize = 13.sp, lineHeight = 17.sp, color = colors.ink,
                         fontWeight = FontWeight.Medium, maxLines = 1)
                 }
             }
             Spacer(Modifier.weight(1f))
             Text(if (online) credit else "Natural Earth",
-                Modifier.background(colors.surface.copy(.9f), CircleShape).testTag("mapCredit")
+                Modifier.clip(CircleShape).background(colors.surface.copy(.9f)).testTag("mapCredit")
                     .then(if (online) Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") } else Modifier)
                     .padding(horizontal = 7.dp, vertical = 3.dp), fontSize = 10.sp, lineHeight = 13.sp,
                 letterSpacing = 0.sp, color = colors.ink, maxLines = 2)

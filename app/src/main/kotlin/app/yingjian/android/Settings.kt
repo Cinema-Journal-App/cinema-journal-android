@@ -104,7 +104,7 @@ private fun Line() = HorizontalDivider(Modifier.padding(start = 20.dp), thicknes
 private fun Item(label: String, tag: String, detail: String = "", icon: ImageVector? = null,
                  enabled: Boolean = true, arrow: Boolean = false, action: String = "", onTap: (() -> Unit)? = null) {
     val tint = if (!enabled) colors.muted.copy(alpha = .55f) else if (icon == null && action.isEmpty()) colors.ink else colors.accent
-    Row(Modifier.fillMaxWidth().then(if (onTap != null) Modifier.clickable(enabled = enabled, onClick = onTap) else Modifier)
+    Row(Modifier.fillMaxWidth().then(if (onTap != null) Modifier.clip(rowShape).clickable(enabled = enabled, onClick = onTap) else Modifier)
         .testTag(tag).heightIn(min = 51.dp)
         .padding(start = 20.dp, end = if (arrow || detail.isNotEmpty()) 20.dp else 12.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -383,7 +383,6 @@ private fun CheckButton(kind: String, key: String, provider: Provider? = null, b
     val scope = rememberCoroutineScope()
     var result by remember { mutableStateOf<CheckResult?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var expand by remember { mutableStateOf(false) }
     val ready = key.isNotBlank() && (provider?.isCustom != true || allowedEndpoint(base))
     Line()
     Item(if (loading) "正在检查…" else "检查 Key", kind, action = "verified", enabled = ready && !loading) {
@@ -402,12 +401,11 @@ private fun CheckButton(kind: String, key: String, provider: Provider? = null, b
         Note(checked.message, checked.failed, kind + "Result")
         Spacer(Modifier.height(9.dp))
         if (checked.models.isNotEmpty()) {
-            Box {
-                TextButton({ expand = true }) { Text("从 ${checked.models.size} 个可用模型中选择") }
-                JournalMenu(expand, { expand = false }, Modifier.heightIn(max = 390.dp)) {
-                    checked.models.forEach { name ->
-                        DropdownMenuItem(text = { Text(name) }, onClick = { expand = false; choose(name) })
-                    }
+            JournalMenu(Modifier.heightIn(max = 390.dp), anchor = { open ->
+                TextButton(open) { Text("从 ${checked.models.size} 个可用模型中选择") }
+            }) { close ->
+                checked.models.forEach { name ->
+                    JournalMenuItem(text = { Text(name) }, onClick = { close(); choose(name) })
                 }
             }
         }
@@ -446,7 +444,6 @@ fun VisionPanel(ui: JournalState, model: JournalModel) {
     val setModel: (String) -> Unit = {
         forms.vision = settings.copy(visionModels = settings.visionModels + (provider.id to it))
     }
-    var menu by remember { mutableStateOf(false) }
     Panel("识别电影票", ui, model, valid, save = model::saveVision) {
         Group("识别方式", if (active) "每张票发送前都会请你确认。服务商会收到遮住已检测票码的图片和票面文字。遮盖失败时只在本机识别。检查 Key 仅向所选服务查询模型。" else "票面图片和文字在本机识别，可离线使用。Google ML Kit 会收集安装标识、设备和诊断信息，详见「设置 → 隐私政策」。") {
             Selection(listOf("本机识别", "云端 AI"), if (active) 1 else 0, "visionMode") {
@@ -459,13 +456,12 @@ fun VisionPanel(ui: JournalState, model: JournalModel) {
             }
         } else {
             Group("云端视觉模型") {
-                Box {
-                    Item("服务商", "provider", provider.shortName, arrow = true) { menu = true }
-                    JournalMenu(menu, { menu = false }) {
-                        providers.forEach { service ->
-                            DropdownMenuItem(text = { Text(service.name) }, modifier = Modifier.testTag("provider-" + service.id),
-                                onClick = { menu = false; forms.vision = settings.copy(visionProvider = service.id) })
-                        }
+                JournalMenu(anchor = { open ->
+                    Item("服务商", "provider", provider.shortName, arrow = true) { open() }
+                }) { close ->
+                    providers.forEach { service ->
+                        JournalMenuItem(text = { Text(service.name) }, modifier = Modifier.testTag("provider-" + service.id),
+                            onClick = { close(); forms.vision = settings.copy(visionProvider = service.id) })
                     }
                 }
                 if (provider.isCustom) {

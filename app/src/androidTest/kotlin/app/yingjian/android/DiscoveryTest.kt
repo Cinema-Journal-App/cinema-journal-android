@@ -1,9 +1,14 @@
 package app.yingjian.android
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.*
@@ -65,6 +70,70 @@ class DiscoveryTest {
         count(9)
         click("resultLayout")
         node("result-p01").assertExists()
+    }
+
+    @Test fun slideAcrossRegionsSelectsOnlyOnRelease() {
+        launch(sample)
+        click("search")
+        val chip = node("filter-地区")
+        fun hold() {
+            chip.performTouchInput { down(center) }
+            compose.mainClock.advanceTimeBy(800)
+            node("choose-北京").assertIsDisplayed()
+        }
+        fun point(city: String): Offset {
+            val option = node("choose-$city").fetchSemanticsNode()
+            return option.positionOnScreen + option.boundsInRoot.size.center - chip.fetchSemanticsNode().positionOnScreen
+        }
+        hold()
+        node("query").assertIsNotFocused()
+        val beijing = point("北京")
+        chip.performTouchInput { moveTo(beijing) }
+        assertNull(model.search.filter.region)
+        chip.performTouchInput { moveTo(Offset(-width.toFloat(), center.y)); up() }
+        compose.onNodeWithTag("choose-北京").assertDoesNotExist()
+        assertNull(model.search.filter.region)
+
+        hold()
+        val first = point("北京")
+        val last = point("上海")
+        chip.performTouchInput { moveTo(first); moveTo(last); up() }
+        count(8)
+        assertEquals("上海", model.search.filter.region)
+    }
+
+    @SdkSuppress(minSdkVersion = 26)
+    @Test fun filterAndMenuPressStayInsideTheirOutlines() {
+        launch(sample)
+        click("search")
+        click("endSearch")
+        fun SemanticsNodeInteraction.image() = captureToImage().asAndroidBitmap()
+        val chip = node("filter-地区").performScrollTo()
+        val rest = chip.image()
+        val x = rest.width / 2
+        val y = rest.height / 2
+        val edge = rest.height / 16
+        // 从上方留白按下，等水波纹到达文字左侧，再取上下留白和圆角。
+        chip.performTouchInput { down(Offset(center.x, 2.dp.toPx())) }
+        compose.waitUntil(3000) { chip.image().getPixel(rest.width / 10, y) != rest.getPixel(rest.width / 10, y) }
+        val held = chip.image()
+        assertEquals(rest.getPixel(x, edge), held.getPixel(x, edge))
+        assertEquals(rest.getPixel(x, rest.height - edge), held.getPixel(x, rest.height - edge))
+        assertEquals(rest.getPixel(edge, rest.height / 5), held.getPixel(edge, rest.height / 5))
+        chip.performTouchInput { up() }
+
+        val option = node("choose-上海").assertIsDisplayed()
+        val before = option.image()
+        val inset = before.height / 16
+        val mid = before.height / 2
+        // 从左侧按下，等水波纹到达右侧，左上角仍应保持菜单底色。
+        option.performTouchInput { down(Offset(6.dp.toPx(), center.y)) }
+        compose.waitUntil(3000) {
+            option.image().getPixel(before.width - inset, mid) != before.getPixel(before.width - inset, mid)
+        }
+        assertEquals(before.getPixel(inset, inset), option.image().getPixel(inset, inset))
+        option.performTouchInput { up() }
+        count(8)
     }
 
     @Test fun filterSortAndEditAreScopedToFourResults() {

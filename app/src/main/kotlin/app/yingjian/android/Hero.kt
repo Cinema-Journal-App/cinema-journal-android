@@ -68,7 +68,7 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
             val slide = slides[page]
             val film = library.byId.getValue(slide.id)
             Box(Modifier.fillMaxSize().clipToBounds().background(Brush.linearGradient(listOf(hex(film.topColor), hex(film.bottomColor))))
-                .clickable(press, indication = null, onClickLabel = "查看场次") { model.open(film.id, featured = true) }
+                .clickable(press, indication = ripple(color = Color.White), onClickLabel = "查看场次") { model.open(film.id, featured = true) }
                 .testTag("featured-${film.id}")
                 .clearAndSetSemantics { contentDescription = "${slide.caption}，${film.spokenSummary}" }) {
                 CoverImage(film.poster?.poster, 342, Modifier.matchParentSize().scale(1.25f).blur(42.dp), backdrop = true)
@@ -123,10 +123,15 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
                 verticalAlignment = Alignment.CenterVertically) {
                 slides.forEachIndexed { i, slide ->
                     val current = pager.currentPage == i
+                    val interaction = remember { MutableInteractionSource() }
                     Box(Modifier.width(if (current) 33.dp else 15.dp).fillMaxHeight()
                         .semantics { contentDescription = "推荐 ${i+1}，${slide.caption}"; selected = current }
-                        .clickable { scope.launch { if (mutedMotion) pager.scrollToPage(i) else pager.animateScrollToPage(i) } },
+                        .clickable(interaction, indication = null) {
+                            scope.launch { if (mutedMotion) pager.scrollToPage(i) else pager.animateScrollToPage(i) }
+                        },
                         contentAlignment = Alignment.Center) {
+                        Spacer(Modifier.size(if (current) 33.dp else 15.dp, 15.dp).clip(CircleShape)
+                            .indication(interaction, ripple(bounded = false, color = Color.White)))
                         Box(Modifier.size(if (current) 27.dp else 6.dp, 6.dp).clip(CircleShape)
                             .background(Color.White.copy(alpha = if (current) .3f else .45f))
                             .drawBehind {
@@ -137,7 +142,8 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
                 }
                 if (library.canShuffle) {
                     Spacer(Modifier.padding(start = 4.dp).width(1.dp).height(11.dp).background(Color.White.copy(alpha = .28f)))
-                    Box(Modifier.fillMaxHeight().padding(start = 4.dp).clickable { model.refresh(true) }.width(25.dp),
+                    Box(Modifier.fillMaxHeight().padding(start = 4.dp).width(25.dp).clip(CircleShape)
+                        .clickable(interactionSource = null, indication = ripple(color = Color.White)) { model.refresh(true) },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Refresh, "换一批推荐", tint = Color.White, modifier = Modifier.size(16.dp))
                     }

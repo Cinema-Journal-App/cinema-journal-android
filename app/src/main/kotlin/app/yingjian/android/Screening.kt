@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -254,11 +255,8 @@ internal fun ScreeningScreen(
                     .windowInsetsPadding(stageInsets).padding(start = 10.dp, top = 6.dp),
                     enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (stub == null && onHome != null) CoverHomeButton(onHome)
-                        TextButton({ onDetail(reel.order[reel.center].id) }, Modifier.testTag("coverDetail")) {
-                            Text("详情 ↗", Modifier.frostedSurface(FrostKind.DarkStage, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 8.dp), color = Color.White, fontSize = 13.sp)
-                        }
+                        if (stub == null && onHome != null) CoverLink("影见 ↗", "coverHome", onClick = onHome)
+                        CoverLink("详情 ↗", "coverDetail", frosted = true) { onDetail(reel.order[reel.center].id) }
                     }
                 }
             }
@@ -266,11 +264,12 @@ internal fun ScreeningScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
                 .padding(end = 14.dp, top = 4.dp),
                 enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
-                IconButton(onExit, Modifier.size(48.dp).testTag("closePlay")
-                    .semantics { contentDescription = "退出放映" }) {
-                    Box(Modifier.size(36.dp).frostedSurface(FrostKind.DarkStage, CircleShape), contentAlignment = Alignment.Center) {
-                        BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White)
-                    }
+                val interaction = remember { MutableInteractionSource() }
+                Box(Modifier.size(48.dp).testTag("closePlay").semantics { contentDescription = "退出放映" }
+                    .clickable(interaction, indication = null, role = Role.Button, onClick = onExit)
+                    .padding(6.dp).frostedSurface(FrostKind.DarkStage, CircleShape)
+                    .indication(interaction, ripple(bounded = false, color = Color.White)), contentAlignment = Alignment.Center) {
+                    BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White)
                 }
             }
             AnimatedVisibility(reel.visible, Modifier.align(Alignment.BottomCenter)
@@ -347,10 +346,17 @@ internal fun BoxWithConstraintsScope.coverStubBounds(): DpRect? {
 }
 
 @Composable
-private fun CoverHomeButton(onHome: () -> Unit) {
-    TextButton(onHome, Modifier.testTag("coverHome").heightIn(min = 48.dp), contentPadding = PaddingValues(3.dp)) {
-        Text("影见 ↗", Modifier.clip(CircleShape).background(Color.White.copy(.13f))
-            .padding(horizontal = 12.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold,
+private fun CoverLink(label: String, tag: String, frosted: Boolean = false, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val surface = if (frosted) Modifier.frostedSurface(FrostKind.DarkStage, CircleShape)
+        else Modifier.clip(CircleShape).background(Color.White.copy(.13f))
+    Box(Modifier.testTag(tag).heightIn(min = 48.dp)
+        .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        .padding(if (frosted) ButtonDefaults.TextButtonContentPadding else PaddingValues(3.dp)),
+        contentAlignment = Alignment.Center) {
+        Text(label, surface.indication(interaction, ripple(bounded = false, color = Color.White))
+            .padding(horizontal = if (frosted) 10.dp else 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelLarge, fontWeight = if (frosted) FontWeight.Medium else FontWeight.SemiBold,
             color = Color.White, fontSize = 13.sp, maxLines = 1)
     }
 }
@@ -380,7 +386,7 @@ internal fun CoverStub(film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Bo
                     overflow = TextOverflow.Ellipsis)
             }
         }
-        if (onHome != null) CoverHomeButton(onHome)
+        if (onHome != null) CoverLink("影见 ↗", "coverHome", onClick = onHome)
     }
 }
 
@@ -455,7 +461,7 @@ private fun Stage(
                 val card = Modifier.size(width, h)
                 Box(Modifier.zIndex(-abs(center - i).toFloat()).padding(top = h * .018f)) {
                     Box(card.project(reel, i, radius, reduced, flip).clip(shape).testTag("cover-${film.id}")
-                        .clickable(interactionSource = null, indication = null,
+                        .clickable(interactionSource = null, indication = ripple(color = Color.White),
                             onClickLabel = if (center != i) "切换到${film.record.title}" else if (reel.back) "翻回海报" else "查看票根") {
                             // 点击海报以手指下的影片为准，控制栏和键盘则操作已选中的影片。
                             val centered = reel.center == i
@@ -638,7 +644,7 @@ private fun PlaybackControls(reel: Screening, cover: Boolean) {
             verticalAlignment = Alignment.CenterVertically) {
             @Composable fun KeyButton(name: String, tag: String, action: () -> Unit, icon: @Composable () -> Unit) {
                 IconButton({ action(); reel.reveal() }, Modifier.weight(1f).height(44.dp).testTag(tag)
-                    .semantics { contentDescription = name }) { icon() }
+                    .semantics { contentDescription = name }, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)) { icon() }
             }
             if (!cover || reel.order.size > 1) KeyButton("上一部", "previous", { reel.step(-1) }) { TransportGlyph(-1) }
             if (!cover) KeyButton(if (reel.playing) "暂停" else "播放", "pause", reel::toggle) {

@@ -83,7 +83,7 @@ private fun FixGroup(fix: TitleFix, desk: TitleDesk, library: Library, model: Jo
                 Text(if (fix.reason == "typo") "疑似错别字（读音相同）" else "同一部片有几种写法",
                     fontWeight = FontWeight.SemiBold, color = colors.accent, fontSize = 13.sp)
                 for (title in (fix.titles + fix.suggested).distinct()) {
-                    Row(Modifier.fillMaxWidth().clickable { selected = title }.heightIn(min = 45.dp),
+                    Row(Modifier.fillMaxWidth().clip(rowShape).clickable { selected = title }.heightIn(min = 45.dp),
                         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(selected == title, null, Modifier.size(18.dp))
                         Column(Modifier.weight(1f).padding(vertical = 5.dp)) {
@@ -100,13 +100,11 @@ private fun FixGroup(fix: TitleFix, desk: TitleDesk, library: Library, model: Jo
             Button({ rename(Rename(fix.titles, selected)) }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("unify"),
                 enabled = fix.titles != listOf(selected)) { Text("统一为所选") }
             TextButton({ model.ignoreTitle(fix.id) }, Modifier.testTag("ignoreFix")) { Text("忽略") }
-            Box {
-                var menu by remember { mutableStateOf(false) }
-                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "更多") }
-                JournalMenu(menu, { menu = false }) {
-                    for (title in fix.titles) DropdownMenuItem(text = { Text("把「$title」改成…") },
-                        onClick = { menu = false; rename(Rename(listOf(title), title)) })
-                }
+            JournalMenu(anchor = { open ->
+                IconButton(open) { Icon(Icons.Default.MoreVert, "更多") }
+            }) { close ->
+                for (title in fix.titles) JournalMenuItem(text = { Text("把「$title」改成…") },
+                    onClick = { close(); rename(Rename(listOf(title), title)) })
             }
         }
     }

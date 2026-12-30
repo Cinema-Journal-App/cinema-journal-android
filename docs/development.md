@@ -27,6 +27,7 @@ python3 scripts/render-privacy.py > ../movie-tracker/public/privacy-android.html
 - `app/src/main/kotlin/app/yingjian/android` 中，`MainActivity` 使用 Navigation 3 和生命周期感知的 StateFlow。`JournalModel` 持有浏览范围、编辑草稿和 6 秒撤销状态。`LibraryStore` 在后台准备片库，先写应用私有目录的 `files/snapshot.json`，成功后更新界面。
 - 首页、搜索结果、统计中的场次和影院详情共用 `RecordGrid`。避开系统栏和挖孔后，可用宽度达到 600 dp 时使用宽屏偏好。外观、首页布局和宽窄屏各自的海报列数保存在本机 `journal` 偏好中。分屏或放大字号时，列数按可用空间收紧，空间足够后恢复。`HomeFeed` 按列数组行，用场次 ID 定位换列前的记录。
 - `Hero` 渲染当日推荐，`Tickets` 绘制文字海报、横票与票根。`Detail` 以进入时的 ID 序列翻页，`Editor` 接受草稿、历史建议和重复提示。
+- `JournalMenu` 支持轻点展开和按住滑选。菜单在入口下方或上方展开，手指停在列表边缘时自动滚动，滑出后松手取消。`MenuSlide` 用屏幕坐标连接入口和弹窗，滑选与轻点共用同一项操作。
 - `StatsScreen` 以年份分页，`Statistics` 在后台调用 Rust 的 `computeStats`。`Charts` 用 Compose Canvas 绘制趋势与制式图。点影院、二刷榜或日期进入相应范围。
 - `ShareArt` 用 Android Canvas 绘制 1200 像素宽的票根和年报。`SharePreview` 默认跟随应用外观，浅色对应「纸质」，深色对应「深色」。手动选择只在本次预览生效，切换年份或版式时保留。保存和分享使用同一张 PNG。Android 10 起写入 `Pictures/影见`，旧版使用系统另存为。FileProvider 仅对外提供 `cache/cards` 下的分享图。
 - `Screening` 支持按年放映、全库随机和从当前场次播放，前台才计时并保持亮屏。`TicketMotion` 按来源页与场次 ID 连接海报，支持系统减少动画设置。

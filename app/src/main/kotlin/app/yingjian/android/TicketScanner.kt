@@ -117,7 +117,7 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
             }
             if (adding && image == null && !reading && ticket.engine.isEmpty()) {
                 Column(Modifier.weight(1f).testTag("scanSettings")
-                    .clickable { stopTyping(); model.panel(Page.Vision) },
+                    .labelClick { stopTyping(); model.panel(Page.Vision) },
                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {

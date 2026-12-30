@@ -55,9 +55,9 @@ private fun Counts(library: Library, modifier: Modifier, model: JournalModel) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((count,label) in listOf(library.items.size to "部电影", library.cinemaCount to "家影院", library.regionCount to "座城市")) {
             val action = when (label) {
-                "部电影" -> Modifier.testTag("titles").clickable(onClickLabel = "片名纠错", onClick = model::titles)
-                "家影院" -> Modifier.testTag("cinemas").clickable(onClickLabel = "影院总览") { model.venues(Page.Cinemas) }
-                else -> Modifier.testTag("cities").clickable(onClickLabel = "观影地图") { model.venues(Page.Map) }
+                "部电影" -> Modifier.testTag("titles").labelClick(onClickLabel = "片名纠错", onClick = model::titles)
+                "家影院" -> Modifier.testTag("cinemas").labelClick(onClickLabel = "影院总览") { model.venues(Page.Cinemas) }
+                else -> Modifier.testTag("cities").labelClick(onClickLabel = "观影地图") { model.venues(Page.Map) }
             }
             Column(Modifier.weight(1f).then(action).semantics(mergeDescendants = true) { contentDescription = "$count$label" }) {
                 Text(count.toString(), color = colors.ink, autoSize = TextAutoSize.StepBased(18.sp, 30.sp),
@@ -99,8 +99,10 @@ private fun SyncAction(status: SyncStatus, model: JournalModel) {
 private fun AppearancePicker(current: Appearance, choose: (Appearance) -> Unit) {
     if (LocalDensity.current.fontScale > 1.2f) {
         for (theme in Appearance.entries) {
-            DropdownMenuItem(text = { Text(theme.caption) }, onClick = { choose(theme) },
-                trailingIcon = { if (theme == current) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
+            val selected = theme == current
+            JournalMenuItem(text = { Text(theme.caption) }, onClick = { choose(theme) },
+                modifier = Modifier.semantics { this.selected = selected },
+                trailingIcon = { if (selected) Icon(Icons.Default.Check, null, tint = colors.accent) })
         }
         return
     }
@@ -108,10 +110,11 @@ private fun AppearancePicker(current: Appearance, choose: (Appearance) -> Unit) 
         .selectableGroup().background(colors.ink.copy(.09f), CircleShape).padding(3.dp)) {
         for (theme in Appearance.entries) {
             val selected = theme == current
+            val select = { choose(theme) }
             Box(Modifier.weight(if (theme == Appearance.System) 1.45f else 1f)
                 .heightIn(min = 42.dp).clip(CircleShape)
                 .background(if (selected) colors.surface else Color.Transparent)
-                .selectable(selected, role = Role.RadioButton) { choose(theme) },
+                .menuOption(select).selectable(selected, role = Role.RadioButton, onClick = select),
                 contentAlignment = Alignment.Center) {
                 Text(theme.caption, fontSize = 13.sp, maxLines = 1,
                     color = if (selected) colors.accent else colors.ink,
@@ -125,7 +128,7 @@ private enum class HomeSubmenu { Years, Columns }
 
 @Composable
 private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Unit) {
-    DropdownMenuItem({ Text(if (grid.wide) "宽屏海报列数" else "窄屏海报列数") }, back,
+    JournalMenuItem({ Text(if (grid.wide) "宽屏海报列数" else "窄屏海报列数") }, back,
         leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp).semantics { contentDescription = "返回" }) })
     HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
     val choices = if (grid.wide) 3..8 else 2..4
@@ -137,7 +140,7 @@ private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Un
             count > grid.limit -> "$count 列 · 当前 ${grid.limit} 列"
             else -> "$count 列"
         }
-        DropdownMenuItem({ Text(label) }, { choose(count) },
+        JournalMenuItem({ Text(label) }, { choose(count) },
             Modifier.testTag("posterColumns-$count").semantics { this.selected = selected },
             trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
     }
@@ -151,7 +154,6 @@ private fun TopControls(
     showTitle: Boolean, surface: FrostKind, jumpTo: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    var expanded by remember { mutableStateOf(false) }
     JournalBar(wordmark = showTitle) {
         val ui = state.value
         val library = ui.shelf?.library ?: return@JournalBar
@@ -163,79 +165,79 @@ private fun TopControls(
         BarGroup(Modifier.align(Alignment.CenterEnd), kind = surface) {
             if (filled) BarButton(BarSymbol.Search, "搜索与筛选", model::find, Modifier.testTag("search"), grouped = true)
             SyncAction(ui.sync, model)
-            Box {
-                BarButton(BarSymbol.More, "更多", { expanded = true }, Modifier.testTag("more"), grouped = true)
-                JournalMenu(expanded, { expanded = false }, Modifier.widthIn(min = 228.dp)) {
-                    var submenu by remember { mutableStateOf<HomeSubmenu?>(null) }
-                    if (submenu == HomeSubmenu.Columns) {
-                        ColumnPicker(grid, { submenu = null }) { count ->
-                            model.changePosterColumns(grid.wide, count)
-                            expanded = false
-                        }
-                        return@JournalMenu
+            JournalMenu(Modifier.widthIn(min = 228.dp), anchor = { open ->
+                BarButton(BarSymbol.More, "更多", open, Modifier.testTag("more"), grouped = true)
+            }) { close ->
+                var submenu by remember { mutableStateOf<HomeSubmenu?>(null) }
+                if (submenu == HomeSubmenu.Columns) {
+                    ColumnPicker(grid, { submenu = null }) { count ->
+                        model.changePosterColumns(grid.wide, count)
+                        close()
                     }
-                    if (submenu == HomeSubmenu.Years) {
-                        DropdownMenuItem({ Text("返回") }, { submenu = null },
-                            leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp)) })
-                        DropdownMenuItem({ Text("回到顶部") }, { expanded = false; jumpTo(0) })
-                        for (section in library.sections) {
-                            DropdownMenuItem({ Text("${section.year} 年   ·   ${section.count} 部", fontSize = 14.sp) },
-                                { expanded = false; jumpTo(section.year) })
-                        }
-                        return@JournalMenu
-                    }
-                    if (filled) {
-                        for (tickets in listOf(false, true)) {
-                            val selected = tickets == ui.tickets
-                            val name = if (tickets) "票根卡片" else "海报墙"
-                            DropdownMenuItem({ Text(name) }, {
-                                expanded = false
-                                if (!selected) model.toggleLayout()
-                            }, Modifier.testTag(if (tickets) "layout-tickets" else "layout-wall")
-                                .semantics { this.selected = selected },
-                                leadingIcon = { (if (tickets) BarSymbol.Ticket else BarSymbol.Grid).Draw(Modifier.size(20.dp)) },
-                                trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
-                        }
-                        if (!ui.tickets) {
-                            DropdownMenuItem({ Text("海报列数") }, { submenu = HomeSubmenu.Columns },
-                                Modifier.testTag("posterColumns"),
-                                leadingIcon = { BarSymbol.Columns.Draw(Modifier.size(20.dp)) },
-                                trailingIcon = {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(if (grid.preferred == 0) "自动" else "${grid.count} 列", color = colors.ink.copy(.85f), fontSize = 13.sp)
-                                        Chevron(colors.ink.copy(.75f), Modifier.size(10.dp))
-                                    }
-                                })
-                        }
-                        DropdownMenuItem({ Text("跳转年份") }, { submenu = HomeSubmenu.Years },
-                            Modifier.testTag("jumpYear"), leadingIcon = { BarSymbol.Calendar.Draw(Modifier.size(20.dp)) },
-                            trailingIcon = { Chevron(colors.muted, Modifier.size(10.dp)) })
-                        HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
-                        DropdownMenuItem(text = { Text("放映全部") }, modifier = Modifier.testTag("playAll"),
-                            leadingIcon = { BarSymbol.Play.Draw(Modifier.size(20.dp)) },
-                            onClick = { expanded = false; model.play() })
-                        DropdownMenuItem(text = { Text("随机放映") }, modifier = Modifier.testTag("playRandom"),
-                            leadingIcon = { ShuffleGlyph(Modifier.size(20.dp), colors.ink) },
-                            onClick = { expanded = false; model.play(random = true) })
-                        DropdownMenuItem(text = { Text("外屏票夹") }, modifier = Modifier.testTag("coverFlow"),
-                            leadingIcon = { TicketMark(Modifier.size(20.dp), colors.ink) },
-                            onClick = {
-                                expanded = false
-                                context.startActivity(android.content.Intent(context, CoverFlowActivity::class.java)
-                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                            })
-                        DropdownMenuItem(text = { Text("观影统计") }, leadingIcon = { BarSymbol.Stats.Draw(Modifier.size(20.dp)) },
-                            onClick = { expanded = false; model.stats() })
-                        HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
-                    }
-                    DropdownMenuItem(text = { Text("设置") }, modifier = Modifier.testTag("settings"),
-                        leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(21.dp), tint = colors.ink) },
-                        onClick = { expanded = false; model.panel(Page.Settings) })
-                    AppearancePicker(ui.appearance) { expanded = false; model.changeTheme(it) }
-                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
-                    DropdownMenuItem(text = { Text("新增记录") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = colors.ink) },
-                        onClick = { expanded = false; model.edit() })
+                    return@JournalMenu
                 }
+                if (submenu == HomeSubmenu.Years) {
+                    JournalMenuItem({ Text("返回") }, { submenu = null },
+                        leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp)) })
+                    JournalMenuItem({ Text("回到顶部") }, { close(); jumpTo(0) })
+                    for (section in library.sections) {
+                        JournalMenuItem({ Text("${section.year} 年   ·   ${section.count} 部", fontSize = 14.sp) },
+                            { close(); jumpTo(section.year) })
+                    }
+                    return@JournalMenu
+                }
+                if (filled) {
+                    for (tickets in listOf(false, true)) {
+                        val selected = tickets == ui.tickets
+                        val name = if (tickets) "票根卡片" else "海报墙"
+                        JournalMenuItem({ Text(name) }, {
+                            close()
+                            if (!selected) model.toggleLayout()
+                        }, Modifier.testTag(if (tickets) "layout-tickets" else "layout-wall")
+                            .semantics { this.selected = selected },
+                            leadingIcon = { (if (tickets) BarSymbol.Ticket else BarSymbol.Grid).Draw(Modifier.size(20.dp)) },
+                            trailingIcon = { if (selected) Icon(Icons.Default.Check, "已选", tint = colors.accent) })
+                    }
+                    if (!ui.tickets) {
+                        JournalMenuItem({ Text("海报列数") }, { submenu = HomeSubmenu.Columns },
+                            Modifier.testTag("posterColumns"), opensSubmenu = true,
+                            leadingIcon = { BarSymbol.Columns.Draw(Modifier.size(20.dp)) },
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(if (grid.preferred == 0) "自动" else "${grid.count} 列", color = colors.ink.copy(.85f), fontSize = 13.sp)
+                                    Chevron(colors.ink.copy(.75f), Modifier.size(10.dp))
+                                }
+                            })
+                    }
+                    JournalMenuItem({ Text("跳转年份") }, { submenu = HomeSubmenu.Years },
+                        Modifier.testTag("jumpYear"), opensSubmenu = true,
+                        leadingIcon = { BarSymbol.Calendar.Draw(Modifier.size(20.dp)) },
+                        trailingIcon = { Chevron(colors.muted, Modifier.size(10.dp)) })
+                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                    JournalMenuItem(text = { Text("放映全部") }, modifier = Modifier.testTag("playAll"),
+                        leadingIcon = { BarSymbol.Play.Draw(Modifier.size(20.dp)) },
+                        onClick = { close(); model.play() })
+                    JournalMenuItem(text = { Text("随机放映") }, modifier = Modifier.testTag("playRandom"),
+                        leadingIcon = { ShuffleGlyph(Modifier.size(20.dp), colors.ink) },
+                        onClick = { close(); model.play(random = true) })
+                    JournalMenuItem(text = { Text("外屏票夹") }, modifier = Modifier.testTag("coverFlow"),
+                        leadingIcon = { TicketMark(Modifier.size(20.dp), colors.ink) },
+                        onClick = {
+                            close()
+                            context.startActivity(android.content.Intent(context, CoverFlowActivity::class.java)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                        })
+                    JournalMenuItem(text = { Text("观影统计") }, leadingIcon = { BarSymbol.Stats.Draw(Modifier.size(20.dp)) },
+                        onClick = { close(); model.stats() })
+                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                }
+                JournalMenuItem(text = { Text("设置") }, modifier = Modifier.testTag("settings"),
+                    leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(21.dp), tint = colors.ink) },
+                    onClick = { close(); model.panel(Page.Settings) })
+                AppearancePicker(ui.appearance) { close(); model.changeTheme(it) }
+                HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                JournalMenuItem(text = { Text("新增记录") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = colors.ink) },
+                    onClick = { close(); model.edit() })
             }
         }
     }
@@ -306,37 +308,34 @@ private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
 @Composable
 private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, model: JournalModel, feed: HomeFeed, jump: (Int) -> Unit) {
     val months = remember(feed, section.year) { feed.marks.filter { it.year == section.year } }
-    var open by remember { mutableStateOf(false) }
     Column(Modifier.padding(horizontal = if (narrow) 10.dp else if (wide) 24.dp else 20.dp)
         .padding(top = if (narrow) 10.dp else 31.dp, bottom = if (narrow) 8.dp else 16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Box {
+            JournalMenu(Modifier.heightIn(max = 410.dp), enabled = months.isNotEmpty(), anchor = { open ->
                 Row(Modifier.testTag("months-${section.year}")
-                    .clickable(enabled = months.isNotEmpty(), onClickLabel = "跳转月份") { open = true }
+                    .labelClick(enabled = months.isNotEmpty(), onClickLabel = "跳转月份", onClick = open)
                     .semantics { heading(); contentDescription = "${section.year}年，跳转月份" },
                     verticalAlignment = Alignment.CenterVertically) {
                     val yearSize = with(LocalDensity.current) { if (narrow) 30.dp.toSp() else 52.dp.toSp().value.coerceAtMost(47f).sp }
                     Text(section.year.toString(), fontFamily = serif, fontSize = yearSize, color = colors.ink, maxLines = 1)
                     if (months.isNotEmpty()) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp), colors.muted)
                 }
-                JournalMenu(open, { open = false }, Modifier.heightIn(max = 410.dp)) {
-                    months.forEach { mark ->
-                        DropdownMenuItem(text = { Text("${mark.year} 年 ${mark.month} 月") },
-                            modifier = Modifier.testTag("month-${mark.year}-${mark.month}"),
-                            onClick = { open = false; jump(mark.row) })
-                    }
+            }) { close ->
+                months.forEach { mark ->
+                    JournalMenuItem(text = { Text("${mark.year} 年 ${mark.month} 月") },
+                        modifier = Modifier.testTag("month-${mark.year}-${mark.month}"),
+                        onClick = { close(); jump(mark.row) })
                 }
             }
-            Box(Modifier.testTag("play-${section.year}").clip(CircleShape)
-                .clickable(onClick = { model.play(year = section.year) })
-                .clearAndSetSemantics { contentDescription = "放映 ${section.year} 年" }
-                .padding(start = 4.dp, end = 8.dp, top = if (narrow) 6.dp else 15.dp, bottom = 5.dp)) {
-                Row(Modifier.border(1.dp, colors.accent.copy(alpha = .45f), CircleShape)
-                    .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.PlayArrow, null, Modifier.size(15.dp), tint = colors.accent)
-                    Text("放映", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
-                }
+            Row(Modifier.testTag("play-${section.year}")
+                .pillClick(PaddingValues(start = 4.dp, end = 8.dp, top = if (narrow) 6.dp else 15.dp, bottom = 5.dp)) {
+                    model.play(year = section.year)
+                }.clearAndSetSemantics { contentDescription = "放映 ${section.year} 年" }
+                .border(1.dp, colors.accent.copy(alpha = .45f), CircleShape)
+                .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.PlayArrow, null, Modifier.size(15.dp), tint = colors.accent)
+                Text("放映", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text("${section.count} 部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
@@ -444,8 +443,7 @@ fun Home(
                                                 val open = { model.open(film.id) }
                                                 val manage = { actions = film }
                                                 if (tickets) TicketCard(film, wide, grid.tileWidth, tile, manage, open)
-                                                else PosterTile(film, tile.combinedClickable(onLongClickLabel = "管理场次",
-                                                    onLongClick = manage, onClickLabel = "查看场次", onClick = open), reducedMotion)
+                                                else PosterTile(film, tile, reducedMotion, manage, open)
                                             }
                                             repeat(count - row.films.size) { Spacer(Modifier.weight(1f)) }
                                         }
@@ -483,20 +481,18 @@ fun Home(
             }
             if (library.items.isNotEmpty() && !narrow) Box(Modifier.fillMaxSize().windowInsetsPadding(sides)) {
                 Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
-                var choices by remember { mutableStateOf(false) }
                 val addEnd = if (tickets && count > 1) margin else 20.dp
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = addEnd, bottom = bottomInset + 16.dp)) {
-                    AddRecordButton({ model.edit() }, { choices = true })
-                    JournalMenu(choices, { choices = false }) {
-                        DropdownMenuItem(text = { Text("从相册识票") }, modifier = Modifier.testTag("quickAlbum"),
+                    JournalMenu(anchor = { open -> AddRecordButton({ model.edit() }, open) }) { close ->
+                        JournalMenuItem(text = { Text("从相册识票") }, modifier = Modifier.testTag("quickAlbum"),
                             leadingIcon = { JournalImage("action_album", "", Modifier.size(20.dp), colors.accent) },
-                            onClick = { choices = false; model.edit(action = TicketAction.Pick) })
-                        DropdownMenuItem(text = { Text("扫描纸质票") }, modifier = Modifier.testTag("quickCamera"),
+                            onClick = { close(); model.edit(action = TicketAction.Pick) })
+                        JournalMenuItem(text = { Text("扫描纸质票") }, modifier = Modifier.testTag("quickCamera"),
                             leadingIcon = { JournalImage("action_camera", "", Modifier.size(20.dp), colors.accent) },
-                            onClick = { choices = false; model.edit(action = TicketAction.Capture) })
-                        DropdownMenuItem(text = { Text("手动录入") }, modifier = Modifier.testTag("quickManual"),
+                            onClick = { close(); model.edit(action = TicketAction.Capture) })
+                        JournalMenuItem(text = { Text("手动录入") }, modifier = Modifier.testTag("quickManual"),
                             leadingIcon = { Icon(Icons.Default.Edit, null, tint = colors.accent) },
-                            onClick = { choices = false; model.edit() })
+                            onClick = { close(); model.edit() })
                     }
                 }
             }

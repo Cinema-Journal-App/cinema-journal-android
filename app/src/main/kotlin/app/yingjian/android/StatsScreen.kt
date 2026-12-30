@@ -1,6 +1,7 @@
 package app.yingjian.android
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.pager.*
@@ -66,11 +67,11 @@ fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean) {
                 val selected = active == i
                 Text(year?.let { "$it 年" } ?: "全部年份", fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                     color = if (selected) Color(0xFF211806) else colors.ink,
-                    modifier = Modifier.testTag("stats-${year ?: 0}").clip(CircleShape)
-                        .semantics { this.selected = selected }.clickable {
+                    modifier = Modifier.testTag("stats-${year ?: 0}")
+                        .semantics { this.selected = selected }.pillClick {
                             scope.launch { if (reduced) pager.scrollToPage(i) else pager.animateScrollToPage(i) }
-                        }.padding(vertical = 6.dp)
-                        .background(if (selected) colors.amber else colors.surface, CircleShape)
+                        }
+                        .background(if (selected) colors.amber else colors.surface)
                         .border(.7.dp, colors.line, CircleShape).padding(horizontal = 13.dp, vertical = 6.dp), lineHeight = 16.sp)
             }
         }
@@ -235,7 +236,7 @@ private fun Ranks(ranks: List<Rank>, library: Library, model: JournalModel) {
     StatCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Caption("常去影院 TOP 10", Modifier.weight(1f))
-            Row(Modifier.testTag("allVenues").clickable { model.venues(Page.Cinemas) }.padding(7.dp),
+            Row(Modifier.testTag("allVenues").clip(CircleShape).clickable { model.venues(Page.Cinemas) }.padding(7.dp),
                 horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("全部", fontSize = 13.sp, color = colors.accent)
                 Chevron(colors.accent, Modifier.size(10.dp))
@@ -244,7 +245,7 @@ private fun Ranks(ranks: List<Rank>, library: Library, model: JournalModel) {
         if (ranks.isEmpty()) Text("暂未记录影院", color = colors.muted, fontSize = 13.sp)
         ranks.forEachIndexed { i, rank ->
             val logo = remember(rank, library) { rank.logo(library) }
-            Row(Modifier.fillMaxWidth().testTag("rank-$i").clickable { model.cinema(rank.key) }.padding(vertical = 3.dp),
+            Row(Modifier.fillMaxWidth().testTag("rank-$i").labelClick { model.cinema(rank.key) }.padding(vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Text((i + 1).toString().padStart(2,'0'), color = if (i < 3) colors.accent else colors.muted,
                     fontFamily = mono, fontSize = 11.sp)
@@ -276,7 +277,7 @@ private fun Rewatches(items: List<Rewatch>, library: Library, model: JournalMode
     StatCard(Modifier.testTag("rewatches")) {
         Caption("二刷榜")
         items.forEachIndexed { i, item ->
-            Row(Modifier.fillMaxWidth().testTag("rewatch-$i").clickable { model.visits(item.title, item.recordIDs) },
+            Row(Modifier.fillMaxWidth().testTag("rewatch-$i").labelClick { model.visits(item.title, item.recordIDs) },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 library.byId[item.recordIDs.first()]?.let { Poster(it, Modifier.size(36.dp, 54.dp), 5.dp, 2.dp, 154) }
                 Text(item.title, Modifier.weight(1f), color = colors.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
@@ -308,6 +309,7 @@ private fun Calendar(year: Int, stats: Statistics, library: Library, model: Jour
             fontSize = 12.sp, color = colors.muted)
         val base = colors.ink.copy(.075f)
         val amber = colors.accent
+        val shape = RoundedCornerShape(2.dp)
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             for (m in 1..12) Row(Modifier.heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${m}月", Modifier.width(33.dp * LocalDensity.current.fontScale), color = colors.muted, fontSize = 11.sp)
@@ -316,13 +318,15 @@ private fun Calendar(year: Int, stats: Statistics, library: Library, model: Jour
                     if (d > stats.days(m)) Spacer(Modifier.weight(1f)) else {
                         val count = stats.dayCounts[key] ?: 0
                         val fill = if (count == 0) base else amber.copy(heat(count))
-                        val shape = RoundedCornerShape(2.dp)
+                        val interaction = remember { MutableInteractionSource() }
                         Box(Modifier.weight(1f).height(20.dp).testTag("day-$key").semantics {
                             contentDescription = "${m}月${d}日，${count}场"
                             selected = key == date
-                        }.clickable { date = if (date == key) "" else key }, contentAlignment = Alignment.Center) {
+                        }.clickable(interaction, indication = null) { date = if (date == key) "" else key },
+                            contentAlignment = Alignment.Center) {
                             Box(Modifier.padding(1.dp).sizeIn(maxWidth = 18.dp, maxHeight = 18.dp).aspectRatio(1f)
-                                .background(fill, shape).then(if (key == date) Modifier.border(1.5.dp, amber, shape) else Modifier))
+                                .clip(shape).background(fill).indication(interaction, ripple(bounded = false))
+                                .then(if (key == date) Modifier.border(1.5.dp, amber, shape) else Modifier))
                         }
                     }
                 }
@@ -330,7 +334,7 @@ private fun Calendar(year: Int, stats: Statistics, library: Library, model: Jour
         }
         Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("少", fontSize = 10.sp, color = colors.muted)
-            for (n in 0..3) Box(Modifier.size(9.dp).background(if (n == 0) base else amber.copy(heat(n)), RoundedCornerShape(2.dp)))
+            for (n in 0..3) Box(Modifier.size(9.dp).background(if (n == 0) base else amber.copy(heat(n)), shape))
             Text("多", fontSize = 10.sp, color = colors.muted)
         }
         if (date.isNotEmpty()) {
@@ -338,7 +342,7 @@ private fun Calendar(year: Int, stats: Statistics, library: Library, model: Jour
             Text("${month} 月 $day 日 · " + if (films.isEmpty()) "未观影" else "${films.size} 场",
                 color = colors.accent, fontSize = 13.sp)
             films.forEach { film ->
-                Row(Modifier.fillMaxWidth().testTag("dayFilm-${film.id}").clickable {
+                Row(Modifier.fillMaxWidth().testTag("dayFilm-${film.id}").clip(rowShape).clickable {
                     model.openResult(film.id, films.map { it.id })
                 }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(film.record.title, Modifier.weight(1f), fontSize = 14.sp, color = colors.ink)

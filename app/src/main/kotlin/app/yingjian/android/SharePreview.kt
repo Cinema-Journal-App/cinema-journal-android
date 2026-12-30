@@ -11,11 +11,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.CreateDocument
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.*
@@ -78,7 +80,6 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
     var chosenDark by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val dark = chosenDark ?: colors.dark
     var layout by rememberSaveable { mutableStateOf(if (annual) CardLayout.Annual else CardLayout.Portrait) }
-    var menu by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -139,18 +140,17 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Switch(listOf("深色", "纸质"), if (dark) 0 else 1, "style") { chosenDark = it == 0 }
             if (!annual) Switch(listOf("竖版", "横版"), layout.ordinal, "layout") { layout = CardLayout.entries[it] }
-            else Box {
-                Row(Modifier.testTag("pickYear").background(colors.surface, RoundedCornerShape(24.dp))
-                    .clickable { menu = true }.padding(horizontal = 14.dp, vertical = 8.dp),
+            else JournalMenu(anchor = { open ->
+                Row(Modifier.testTag("pickYear").clip(CircleShape).background(colors.surface)
+                    .clickable { open() }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("$year 年", fontSize = 13.sp, lineHeight = 16.sp, color = colors.ink, fontWeight = FontWeight.SemiBold)
                     Chevron(colors.ink, Modifier.size(10.dp).rotate(90f))
                 }
-                JournalMenu(menu, { menu = false }) {
-                    shelf.library.sections.forEach { section ->
-                        DropdownMenuItem(text = { Text("${section.year} 年") }, modifier = Modifier.testTag("share-${section.year}"),
-                            onClick = { menu = false; year = section.year })
-                    }
+            }) { close ->
+                shelf.library.sections.forEach { section ->
+                    JournalMenuItem(text = { Text("${section.year} 年") }, modifier = Modifier.testTag("share-${section.year}"),
+                        onClick = { close(); year = section.year })
                 }
             }
         }
@@ -159,7 +159,7 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
             when {
                 failed -> TextButton({ retry++ }) { Text("暂时无法生成，点此重试") }
                 card == null -> Box(
-                    Modifier.size(96.dp).frostedSurface(FrostKind.ThinPaper, androidx.compose.foundation.shape.CircleShape, forceTintOnly = true),
+                    Modifier.size(96.dp).frostedSurface(FrostKind.ThinPaper, CircleShape, forceTintOnly = true),
                     contentAlignment = Alignment.Center
                 ) { CircularProgressIndicator(color = colors.accent, strokeWidth = 3.dp) }
                 else -> key(layout, year) {

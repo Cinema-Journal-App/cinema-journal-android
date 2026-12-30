@@ -17,20 +17,28 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -42,9 +50,16 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.window.PopupProperties
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigationevent.NavigationEvent
@@ -274,16 +289,49 @@ internal fun DatePickerDialog.showWithBackPreview(reduced: Boolean) {
     }
 }
 
+// 先试下方，放不下就翻到上方。两边都短时，列表在较大的一侧滚动。
+private class MenuPosition(val above: Int, val below: Int, val inset: Int) : DropdownMenuPopupPositionProvider {
+    override var transformOrigin by mutableStateOf(TransformOrigin.Center)
+        private set
+
+    override fun calculatePosition(
+        anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize
+    ): IntOffset {
+        val width = popupContentSize.width
+        val left = anchorBounds.left - inset
+        val right = anchorBounds.right + inset - width
+        val alignRight = if (layoutDirection == LayoutDirection.Rtl) right >= 0 else left + width > windowSize.width
+        val x = (if (alignRight) right else left).coerceIn(0, (windowSize.width - width).coerceAtLeast(0))
+        val down = popupContentSize.height <= below || below >= above
+        val y = if (down) anchorBounds.bottom else anchorBounds.top - popupContentSize.height
+        val pivot = ((anchorBounds.center.x - x).toFloat() / width).coerceIn(0f, 1f)
+        transformOrigin = TransformOrigin(pivot, if (down) 0f else 1f)
+        return IntOffset(x, y)
+    }
+}
+
 @Composable
-internal fun JournalMenu(
-    expanded: Boolean, dismiss: () -> Unit, modifier: Modifier = Modifier,
+internal fun JournalMenuPopup(
+    expanded: Boolean, dismiss: () -> Unit, slide: MenuSlide, modifier: Modifier = Modifier,
+    anchor: Rect? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val predictive = Build.VERSION.SDK_INT >= 34
     val shape = RoundedCornerShape(23.dp)
     val close by rememberUpdatedState(dismiss)
+    val scroll = rememberScrollState()
     // 让投影在弹窗边界内收完，玻璃和滚动内容只裁到内层圆角。
     val inset = 12.dp
+    val density = LocalDensity.current
+    val safe = WindowInsets.safeDrawing
+    val source = slide.source
+    val bounds = if (source != null && source.isAttached) {
+        (anchor ?: Rect(Offset.Zero, source.size.toSize())).translate(source.positionInWindow())
+    } else Rect.Zero
+    val above = bounds.top.toInt() - safe.getTop(density)
+    val below = LocalWindowInfo.current.containerSize.height - safe.getBottom(density) - bounds.bottom.toInt()
+    val position = remember(above, below, density) { MenuPosition(above, below, with(density) { inset.roundToPx() }) }
+    val height = with(density) { (maxOf(above, below).toDp() - inset * 2).coerceAtLeast(64.dp) }
     val panel = Modifier.pointerInput(inset) {
         val edge = inset.toPx()
         awaitEachGesture {
@@ -291,15 +339,13 @@ internal fun JournalMenu(
             val outside = p.x < edge || p.y < edge || p.x >= size.width - edge || p.y >= size.height - edge
             if (outside && waitForUpOrCancellation() != null) close()
         }
-    }.padding(inset).then(modifier).widthIn(min = 178.dp)
+    }.padding(inset).heightIn(max = height).then(modifier).widthIn(min = 178.dp)
+        .menuPanel(slide, dismiss)
         .dropShadow(shape, Shadow(6.dp, Color.Black.copy(.18f), offset = DpOffset(0.dp, 2.dp)))
         .dropShadow(shape, Shadow(2.dp, Color.Black.copy(.08f), offset = DpOffset(0.dp, 1.dp)))
         .frostedSurface(FrostKind.Menu, shape).padding(horizontal = 6.dp)
-    DropdownMenu(expanded, dismiss,
-        modifier = panel, shape = RectangleShape, containerColor = Color.Transparent, tonalElevation = 0.dp,
-        shadowElevation = 0.dp, offset = DpOffset(0.dp, 6.dp - inset), properties = PopupProperties(
-        focusable = true, dismissOnClickOutside = !predictive
-    )) {
+    DropdownMenuPopup(expanded, dismiss, popupPositionProvider = position,
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = !predictive)) {
         if (Build.VERSION.SDK_INT >= 34) {
             val view = LocalView.current
             val reduced = LocalReducedMotion.current
@@ -328,6 +374,10 @@ internal fun JournalMenu(
                 }
             }
         }
-        content()
+        DisposableEffect(slide) { onDispose { slide.panel = null } }
+        slide.FollowPointer(scroll)
+        Column(panel.verticalScroll(scroll).padding(vertical = 8.dp)) {
+            CompositionLocalProvider(LocalMenuSlide provides slide) { content() }
+        }
     }
 }

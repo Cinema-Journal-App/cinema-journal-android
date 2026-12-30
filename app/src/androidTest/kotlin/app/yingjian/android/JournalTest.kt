@@ -3,9 +3,12 @@ package app.yingjian.android
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.core.view.updateLayoutParams
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -64,6 +67,18 @@ class JournalTest {
         compose.onNodeWithText("浅色").assertIsSelected()
         click("settings")
         shown("panelDone").assertIsDisplayed()
+    }
+
+    @Test fun holdColumnPickerAndSlideIntoSubmenu() {
+        launch(sample)
+        click("more")
+        shown("posterColumns").performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        shown("posterColumns-3").performTouchInput { moveTo(center); up() }
+        gone("posterColumns-3")
+        click("more")
+        click("posterColumns")
+        shown("posterColumns-3").assertIsSelected()
     }
 
     @Test fun posterColumnsFollowAvailableWidthAndTextSize() {
@@ -183,13 +198,45 @@ class JournalTest {
         checkPair("result")
     }
 
-    @Test fun monthMenuAndSpokenTicketFields() {
+    @Test fun heldYearScrollsToJanuaryWithoutLifting() {
         launch(sample)
+        shown("feed").performScrollToNode(hasTestTag("months-2026"))
+        val anchor = shown("months-2026")
+        fun SemanticsNodeInteraction.screenBounds() = fetchSemanticsNode().run { Rect(positionOnScreen, size.toSize()) }
+        val year = anchor.screenBounds()
+        anchor.performTouchInput { down(center) }
+        compose.mainClock.advanceTimeBy(800)
+        val menu = compose.onNode(isPopup()).screenBounds()
+        assertTrue(menu.bottom <= year.top || menu.top >= year.bottom)
+        val january = shown("month-2026-1")
+        january.assertIsNotDisplayed()
+        anchor.performTouchInput { moveTo(Offset(menu.center.x, menu.bottom - 18.dp.toPx()) - year.topLeft) }
+        compose.mainClock.advanceTimeBy(3000)
+        val target = january.assertIsDisplayed().screenBounds().center - year.topLeft
+        anchor.performTouchInput { moveTo(target); up() }
+        gone("month-2026-1")
+        shown("film-p16").assertIsDisplayed()
+
+        val next = shown("months-2025")
+        val nextYear = next.screenBounds()
+        next.performClick()
+        val nextMenu = compose.onNode(isPopup()).screenBounds()
+        assertTrue(nextMenu.bottom <= nextYear.top || nextMenu.top >= nextYear.bottom)
+    }
+
+    @Test fun monthMenuAndSpokenTicketFields() {
+        val data = JSONObject(sample)
+        data.getJSONArray("records").getJSONObject(0).put("date", "2099.12.25").put("year", 2099)
+        launch(data.toString())
+        val feed = shown("feed")
         val label = "雾港来信，2026年12月22日，周二，万达影城（五角场店），杜比视界 2D，票价78元"
+        feed.performScrollToNode(hasTestTag("film-p02"))
         shown("film-p02").assertContentDescriptionEquals(label).assertHasClickAction()
         click("more")
         click("layout-tickets")
+        feed.performScrollToNode(hasTestTag("film-p01"))
         shown("film-p01").assertContentDescriptionContains("待看", substring = true)
+        feed.performScrollToNode(hasTestTag("months-2026"))
         click("months-2026")
         shown("month-2026-7").performScrollTo().performClick()
         shown("film-p09").assertIsDisplayed()
