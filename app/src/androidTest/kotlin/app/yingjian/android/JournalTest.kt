@@ -282,8 +282,9 @@ class JournalTest {
         assertEquals(2, fields.length())
         assertEquals("映后交流", fields.getJSONObject(0).getString("name"))
         assertEquals("主创见面\n第二场", fields.getJSONObject(0).getString("value"))
+        shown("title").performTextInput("下一场")
         shown("saveNext").performScrollTo()
-        compose.onNodeWithText("映后交流").assertIsDisplayed().performClick()
+        compose.onNodeWithText("映后交流").performScrollTo().assertIsDisplayed().performClick()
         shown("customValue-0").assertTextContains("")
         launch()
         click("film-" + record.getString("id"))
@@ -298,6 +299,14 @@ class JournalTest {
         assertEquals(1, remaining.length())
         assertEquals("同行人", remaining.getJSONObject(0).getString("name"))
         assertEquals("小林", remaining.getJSONObject(0).getString("value"))
+        click("edit")
+        shown("removeCustom-0").performScrollTo().performClick()
+        click("save")
+        gone("save")
+        launch()
+        shown("film-" + record.getString("id"))
+        assertFalse(records().getJSONObject(0).has("customFields"))
+        assertEquals(3, JSONObject(snapshot.readText()).getInt("schema"))
     }
 
     @Test fun offlineSaveNextRestartAndDuplicate() {
@@ -408,7 +417,12 @@ class JournalTest {
     }
 
     @Test fun deleteAndUndoOriginalId() {
-        launch(sample)
+        val data = JSONObject(sample).put("schema", 6)
+        val entries = data.getJSONArray("records")
+        val original = (0 until entries.length()).map { entries.getJSONObject(it) }.first { it.getString("id") == "p01" }
+        val field = JSONObject().put("name", "同行人").put("value", "小林")
+        original.put("customFields", org.json.JSONArray().put(field))
+        launch(data.toString())
         click("film-p01")
         shown("delete").performScrollTo().performClick()
         click("confirmDelete")
@@ -423,6 +437,7 @@ class JournalTest {
         val rows = records()
         val movie = (0 until rows.length()).map { rows.getJSONObject(it) }.first { it.getString("id") == "p01" }
         assertTrue(movie.getLong("updatedAt") > tombstone.getLong("deletedAt"))
+        assertEquals("小林", movie.getJSONArray("customFields").getJSONObject(0).getString("value"))
         assertEquals(0,JSONObject(snapshot.readText()).optJSONArray("tombstones")?.length() ?: 0)
     }
 

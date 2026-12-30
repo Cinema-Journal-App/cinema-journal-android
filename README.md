@@ -45,7 +45,7 @@ cd yingjian-android
 scripts/build.sh
 ```
 
-调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。首次构建会生成包含 Kotlin 绑定和两种 ABI 的 AAR。修改 Rust 后，在 `yingjian-core` 内运行 `scripts/build-android.sh` 重新生成，再构建客户端。
+调试包位于 `app/build/outputs/apk/debug/app-debug.apk`。首次构建会生成包含 Kotlin 绑定和两种 ABI 的 AAR。构建 0.2 时，客户端和 `yingjian-core` 都使用对应的 0.2 分支。切换分支或修改 Rust 后，在 `yingjian-core` 内运行 `scripts/build-android.sh` 重新生成 AAR，再构建客户端。
 
 ## 从哪里读代码
 

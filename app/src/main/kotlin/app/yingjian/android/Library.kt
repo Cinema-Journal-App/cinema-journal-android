@@ -161,8 +161,14 @@ class LibraryStore(context: Context) {
 
     fun refresh(seed: Long): Shelf = read(payload, localDay(), seed)
 
-    fun prepare(draft: Draft, id: String): Prepared =
-        json.decodeFromString(prepareRecord(payload, json.encodeToString(draft), id))
+    fun prepare(draft: Draft, id: String): Prepared {
+        val prepared = json.decodeFromString<Prepared>(prepareRecord(payload, json.encodeToString(draft), id))
+        val filled = draft.customFields.count { it.name.isNotBlank() || it.value.isNotBlank() }
+        if (prepared.record.customFields.size != filled) {
+            throw StorageProblem("当前版本无法完整保存自定义栏。请先复制填写的内容，再更新影见。")
+        }
+        return prepared
+    }
 
     fun save(shelf: Shelf, record: Movie) = commit(shelf, buildJsonObject {
         put("action", "save")
