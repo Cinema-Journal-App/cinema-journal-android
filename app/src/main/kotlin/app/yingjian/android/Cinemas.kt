@@ -230,7 +230,7 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
             }
         }
         if (d.groups.isEmpty()) item("empty") {
-            Text(if (d.venues.isEmpty()) "记下看电影的地方，这里会按城市整理。" else "没有符合条件的影院",
+            Text(if (d.venues.isEmpty()) "记下看电影的地方，就能按城市或院线筛选。" else "没有符合条件的影院",
                 Modifier.padding(vertical = 32.dp), color = colors.muted)
             if (d.venues.isNotEmpty()) TextButton({ places.filter = VenueFilter() }) { Text("显示全部影院") }
         }
@@ -238,7 +238,7 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
             item("label-${group.label}") {
                 Row(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
                     Text(group.label, Modifier.weight(1f), fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                    Text("${group.keys.size} 家  ·  ${group.visits} 场", fontSize = 12.sp, color = colors.muted)
+                    Text("${group.visits} 场", fontSize = 12.sp, color = colors.muted)
                 }
             }
             itemsIndexed(group.keys, key = { _, key -> key }) { i, key ->

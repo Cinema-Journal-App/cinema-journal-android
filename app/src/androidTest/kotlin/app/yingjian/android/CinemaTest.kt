@@ -74,6 +74,29 @@ class CinemaTest {
         node("cinemaMenu").assertHasClickAction()
     }
 
+    @Test fun allCitiesRanksVenuesTogetherWithOrWithoutAChain() {
+        val data = JSONObject(sample)
+        val rows = data.getJSONArray("records")
+        // 北京 CBD 3 场、上海五角场 2 场、北京资料馆和西单各 1 场。
+        rows.getJSONObject(17).put("cinema", "万达影城（西单店）")
+        launch(data.put("records", JSONArray(listOf(0, 1, 2, 7, 11, 17, 30).map(rows::getJSONObject))).toString())
+        fun order(vararg ids: String) {
+            text("${ids.size} 家影院")
+            node("venueList").performScrollToNode(hasTestTag("venue-${ids.last()}"))
+            val tops = ids.map { node("venue-$it").fetchSemanticsNode().boundsInRoot.top }
+            assertTrue("影院位置 $tops", tops.zipWithNext().all { (a, b) -> a < b })
+            node("venueList").performScrollToIndex(0)
+        }
+        click("cinemas")
+        order("p01", "p02", "p03", "p18")
+        click("chain-万达")
+        order("p01", "p02", "p18")
+        click("city-北京")
+        order("p01", "p18")
+        click("allCities")
+        order("p01", "p02", "p18")
+    }
+
     @Test fun chainAndCityFiltersLimitMergeChoicesToTheCurrentCity() {
         val data = JSONObject(sample)
         val rows = data.getJSONArray("records")
