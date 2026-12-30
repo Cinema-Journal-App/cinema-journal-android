@@ -27,13 +27,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class SearchFilter(
     val query: String = "", val year: Int? = null, val region: String? = null,
     val formatCategory: String? = null, val cinema: String? = null, val sort: String = "dateDesc",
-    val onlyWithPhoto: Boolean = false, val photoIDs: List<String> = emptyList()
+    val onlyWithPhoto: Boolean = false, val photoIDs: List<String> = emptyList(),
+    @Transient val cinemaRegion: String? = null
 ) {
+    val cinemaKey get() = cinema?.let { "${cinemaRegion}\n$it" }
     val filtered get() = year != null || region != null || formatCategory != null || cinema != null ||
         onlyWithPhoto || sort != "dateDesc"
     val active get() = query.isNotBlank() || filtered
@@ -121,17 +124,20 @@ private fun FilterChip(label: String, active: Boolean, tag: String, menu: Boolea
 }
 
 @Composable
-fun Choices(label: String, all: String?, selected: String?, options: List<String>, choose: (String?) -> Unit) {
+fun Choices(label: String, all: String?, selected: String?, options: List<String>,
+            display: (String) -> String = { it }, choose: (String?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val manager = LocalFocusManager.current
     Box {
-        val caption = if (selected != null && label == "影院" && selected.length > 8) selected.take(7) + "…" else selected
+        val text = selected?.let(display)
+        val caption = if (text != null && label == "影院" && text.length > 8) text.take(7) + "…" else text
         FilterChip(caption ?: label, selected != null, "filter-$label", true) { manager.clearFocus(); open = true }
         JournalMenu(open, { open = false }, Modifier.heightIn(max = 384.dp).widthIn(max = 310.dp)) {
             for (option in listOfNotNull(all) + options) {
                 val item = option.takeUnless { it == all }
-                DropdownMenuItem(text = { Text(option, fontSize = 15.sp) },
-                    modifier = Modifier.testTag("choose-$option"),
+                val title = item?.let(display) ?: option
+                DropdownMenuItem(text = { Text(title, fontSize = 15.sp) },
+                    modifier = Modifier.testTag("choose-$title"),
                     trailingIcon = { if (item == (selected ?: if (all == null) options.first() else null))
                         Icon(Icons.Default.Check, "已选", tint = colors.accent) },
                     onClick = { open = false; choose(item) })
@@ -151,13 +157,20 @@ private fun Filters(library: Library, session: SearchSession) {
             session.filter = f.copy(year = it?.substringBefore(' ')?.toIntOrNull())
         }
         if (library.regions.isNotEmpty()) Choices("地区", "全部城市", f.region, library.regions) {
-            session.filter = f.copy(region = it)
+            session.filter = if (f.cinemaRegion == it) f.copy(region = it)
+                else f.copy(region = it, cinema = null, cinemaRegion = null)
         }
         if (library.formats.isNotEmpty()) Choices("制式", "全部制式", f.formatCategory, library.formats) {
             session.filter = f.copy(formatCategory = it)
         }
-        if (library.cinemas.isNotEmpty()) Choices("影院", "全部影院", f.cinema, library.cinemas.map { it.name }) {
-            session.filter = f.copy(cinema = it)
+        val branches = remember(library, f.region) {
+            library.cinemas.filter { f.region == null || it.region == f.region }.map { it.key }
+        }
+        val branch = f.cinemaKey
+        if (branches.isNotEmpty() || branch != null) Choices("影院", "全部影院", branch, branches,
+            display = { library.byCinema[it]?.label ?: it.substringAfter('\n') }) { key ->
+            val selected = key?.let(library.byCinema::get)
+            session.filter = f.copy(cinema = selected?.name, cinemaRegion = selected?.region)
         }
         if (session.photos.isNotEmpty() || f.onlyWithPhoto) FilterChip("有原图", f.onlyWithPhoto, "photos") {
             manager.clearFocus()
@@ -211,8 +224,13 @@ fun SearchScreen(ui: JournalState, model: JournalModel) {
             Filters(library, session)
             LaunchedEffect(f, library, session.photos) {
                 if (!f.active) { session.results = null; return@LaunchedEffect }
+                if (f.cinemaKey?.let { it !in library.byCinema } == true) {
+                    session.filter = f.copy(cinema = null, cinemaRegion = null)
+                    return@LaunchedEffect
+                }
                 if (f.query.isNotEmpty()) delay(80)
-                session.results = model.searchRecords(f.copy(photoIDs = if (f.onlyWithPhoto) session.photos else emptyList()))
+                session.results = model.searchRecords(f.copy(region = f.cinemaRegion ?: f.region,
+                    photoIDs = if (f.onlyWithPhoto) session.photos else emptyList()))
             }
         }
         when {

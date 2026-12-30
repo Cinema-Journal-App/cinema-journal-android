@@ -45,7 +45,7 @@ fun VenueScreen(page: Page, ui: JournalState, model: JournalModel) {
     Box(Modifier.fillMaxSize().background(colors.paper), contentAlignment = Alignment.TopCenter) {
         val body = if (page == Page.Map) Modifier else Modifier.widthIn(max = 900.dp)
         Column(body.fillMaxSize()) {
-            val proposals = desk?.proposals.orEmpty().filterNot { it.hidden(ui.ignoredCinemas) }
+            val proposals = desk?.proposals?.filterNot { it.hidden(ui.ignoredCinemas, desk.venues) }.orEmpty()
             if (page == Page.Cinemas) {
                 Overview(desk, model, proposals, ui.ignoredCinemas.isNotEmpty())
                 return@Column

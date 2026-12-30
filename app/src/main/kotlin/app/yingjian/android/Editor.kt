@@ -202,13 +202,13 @@ fun Editor(ui: JournalState, model: JournalModel) {
             }
             DateHint(draft.date)
             FieldGroup("影院") {
-                val venues = remember(data) { data.cinemas.map { it.name } }
-                Entry("cinema","影院",draft.cinema,"输入时会联想去过的影院", Modifier.field(cinema, hall), suggestions = venues) { name ->
-                    val region = data.byCinema[name.trim()]?.region.orEmpty()
+                Entry("cinema","影院",draft.cinema,"输入时会联想去过的影院", Modifier.field(cinema, hall), suggestions = data.cinemaNames) { name ->
+                    val auto = draft.region.isBlank() || (adding && draft.region == data.regionByCinema[draft.cinema.trim()])
+                    val region = if (auto) data.regionByCinema[name.trim()].orEmpty() else draft.region
                     model.revise(draft.copy(cinema = name, region = region))
                 }
                 HorizontalDivider(color = colors.line)
-                Entry("hall","影厅",draft.hall,"杜比视界·全景声厅", Modifier.field(hall, seat), suggestions = data.byCinema[draft.cinema.trim()]?.halls.orEmpty()) {
+                Entry("hall","影厅",draft.hall,"杜比视界·全景声厅", Modifier.field(hall, seat), suggestions = data.halls(draft)) {
                     model.revise(draft.copy(hall = it))
                 }
                 HorizontalDivider(color = colors.line)

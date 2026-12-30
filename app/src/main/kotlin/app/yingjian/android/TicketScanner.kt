@@ -208,7 +208,7 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
                         "remembered" -> "按上次的改法填写影院，票上是「${note.name}」。"
                         else -> "已采用历史影院名称，票上是「${note.name}」。"
                     }, if (suggestion) "是这家" else "用票上的", "cinemaChoice") {
-                        val region = ui.shelf?.library?.byCinema?.get(note.name)?.region ?: editor.draft.region
+                        val region = editor.draft.region.ifBlank { ui.shelf?.library?.regionByCinema?.get(note.name).orEmpty() }
                         model.revise(editor.draft.copy(cinema = note.name, region = region))
                     }
                 }

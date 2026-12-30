@@ -55,7 +55,8 @@ data class Footprint(val name: String, val visits: Int, val keys: List<String>, 
 
 @Serializable
 data class Proposal(val id: String, val region: String, val names: List<String>, val reason: String) {
-    fun hidden(ignored: Set<String>) = id in ignored || id.substringAfter('\n') in ignored
+    fun hidden(ignored: Set<String>, venues: List<Venue>) = id in ignored ||
+        (id.substringAfter('\n') in ignored && venues.none { it.region != region && it.name in names })
 }
 
 @Serializable

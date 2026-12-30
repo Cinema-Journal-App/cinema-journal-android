@@ -8,8 +8,8 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
-import org.json.JSONObject
 import org.json.JSONArray
+import org.json.JSONObject
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import app.yingjian.core.decryptText
@@ -60,6 +60,58 @@ class CinemaTest {
         waitFor { compose.onAllNodes(hasTestTag("previewCinema") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         click("previewCinema"); click("commitCinema")
         waitFor { model.state.value.venuePages.lastOrNull() == Page.Cinema && !model.state.value.busy }
+    }
+
+    private fun sameNameBranches(): String {
+        val data = JSONObject(sample)
+        val rows = data.getJSONArray("records")
+        rows.getJSONObject(1).put("cinema", cbd)
+        return data.put("records", JSONArray(listOf(0, 1, 7).map(rows::getJSONObject))).toString()
+    }
+
+    @Test fun clearingCityDoesNotBorrowTheOtherBranchOnSave() {
+        launch(sameNameBranches())
+        click("film-p02")
+        click("edit")
+        node("region").performScrollTo().assertTextContains("上海").performTextClearance()
+        click("save")
+        waitFor { model.state.value.editing == null }
+        val library = model.state.value.shelf!!.library
+        assertEquals("", library.byId.getValue("p02").record.region)
+        assertEquals(listOf("杜比影院"), library.halls(Draft(cinema = cbd)))
+        assertEquals(listOf("IMAX厅"), library.halls(Draft(cinema = cbd, region = "北京")))
+        assertEquals(2, library.cinemaCount)
+    }
+
+    @Test fun statsRankOpensOnlyTheSelectedCity() {
+        launch(sameNameBranches())
+        click("stats")
+        node("metric-2").assertTextContains("2")
+        node("statsBody-0").performScrollToNode(hasTestTag("rank-1"))
+        node("rank-1").assertTextContains("上海").assertTextContains("1 场").performClick()
+        node("cinemaRecords")
+        assertEquals("上海\n$cbd", model.state.value.cinema)
+        node("cinemaRecords").performScrollToNode(hasTestTag("result-p02"))
+        node("result-p02").assertIsDisplayed()
+        compose.onNodeWithTag("result-p01").assertDoesNotExist()
+        compose.onNodeWithTag("result-p08").assertDoesNotExist()
+    }
+
+    @Test fun searchAndHallSuggestionsStayWithinTheSelectedBranch() {
+        launch(sameNameBranches())
+        click("search")
+        val library = model.state.value.shelf!!.library
+        assertNull(library.regionByCinema[cbd])
+        assertEquals(listOf("杜比影院"), library.halls(Draft(cinema = cbd, region = "上海")))
+        assertEquals(listOf("IMAX厅"), library.halls(Draft(cinema = cbd, region = "北京")))
+        assertTrue(library.halls(Draft(cinema = cbd)).isEmpty())
+        node("filter-影院").performScrollTo().performClick()
+        click("choose-上海 · $cbd")
+        waitFor { model.search.results?.ids == listOf("p02") }
+        node("filter-地区").performScrollTo().performClick()
+        click("choose-北京")
+        waitFor { model.search.results?.ids == listOf("p01", "p08") }
+        assertNull(model.search.filter.cinema)
     }
 
     @Test fun overviewKeepsCleanupAvailableWithNoDuplicates() {

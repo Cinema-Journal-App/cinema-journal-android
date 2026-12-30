@@ -73,18 +73,21 @@ data class YearBlock(val year: Int, val start: Int, val count: Int, val spendLab
 data class Feature(val id: String, val label: String, val caption: String)
 
 @Serializable
-data class Cinema(val name: String, val region: String, val halls: List<String>)
+data class Cinema(val key: String, val label: String, val name: String, val region: String, val halls: List<String>)
 
 @Serializable
 data class Library(
     val items: List<Film>, val sections: List<YearBlock>, val featured: List<Feature>,
     val canShuffle: Boolean, val cinemas: List<Cinema>, val regions: List<String>, val regionCount: Int, val cinemaCount: Int,
-    val formats: List<String>
+    val formats: List<String>, val regionByCinema: Map<String, String>
 ) {
     // 统计随片库快照一起更新，0 与年份分页的“全部年份”一致。
     internal val reports by lazy { java.util.concurrent.ConcurrentHashMap<Int, Statistics>() }
     val byId: Map<String, Film> by lazy { items.associateBy { it.id } }
-    val byCinema: Map<String, Cinema> by lazy { cinemas.associateBy { it.name } }
+    val byCinema: Map<String, Cinema> by lazy { cinemas.associateBy { it.key } }
+    val cinemaNames by lazy { cinemas.map { it.name }.distinct() }
+
+    fun halls(draft: Draft) = byCinema["${draft.region.trim()}\n${draft.cinema.trim()}"]?.halls.orEmpty()
 }
 
 @Serializable

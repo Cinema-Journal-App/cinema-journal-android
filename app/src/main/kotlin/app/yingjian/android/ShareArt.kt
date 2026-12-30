@@ -359,7 +359,7 @@ internal class ShareArt(private val source: CardSource, private val dark: Boolea
                 cinemas.forEachIndexed { i, c ->
                     val y = ranks + 47f + i * 30f
                     mark(c.logo(source.shelf.library), c.chain.ifBlank { c.name }, 40f, y)
-                    text(c.name, 70f, y + 4f, 12.5f, ink, medium, 244f)
+                    text(source.shelf.library.byCinema[c.key]?.label ?: c.name, 70f, y + 4f, 12.5f, ink, medium, 244f)
                     text("${c.count} 场", 360f, y + 5f, 11.5f, accent, numbers, right = true)
                 }
             }

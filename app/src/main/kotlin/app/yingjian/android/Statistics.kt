@@ -33,7 +33,7 @@ data class Slice(val category: String, val count: Int, val share: Float, val col
 data class Rank(val name: String, val chain: String, val region: String, val count: Int) {
     val key get() = "$region\n${name.trim()}"
     fun logo(library: Library) = library.items.firstOrNull {
-        it.record.cinema == name && it.record.region.trim() == region
+        it.record.cinema.trim() == name && it.record.region.trim() == region
     }?.print?.chainLogo
 }
 @Serializable

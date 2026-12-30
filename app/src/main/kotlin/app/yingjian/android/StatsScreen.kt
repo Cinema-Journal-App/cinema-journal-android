@@ -257,7 +257,7 @@ private fun Ranks(ranks: List<Rank>, library: Library, model: JournalModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(rank.name, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (rank.region.isNotEmpty()) Text(rank.region, fontSize = 11.sp, color = colors.muted)
+                            Text(rank.region.ifBlank { "未填城市" }, fontSize = 11.sp, color = colors.muted)
                         }
                         Text("${rank.count} 场", fontSize = 12.sp, fontFamily = mono)
                     }
