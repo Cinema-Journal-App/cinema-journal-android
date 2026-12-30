@@ -184,11 +184,15 @@ class JournalTest {
     }
 
     @Test fun monthMenuAndSpokenTicketFields() {
-        launch(sample)
+        val input = JSONObject(sample)
+        input.getJSONArray("records").getJSONObject(0).put("date", "2099.12.25").put("year", 2099)
+        launch(input.toString())
+        shown("feed").performScrollToIndex(3)
         val label = "雾港来信，2026年12月22日，周二，万达影城（五角场店），杜比视界 2D，票价78元"
         shown("film-p02").assertContentDescriptionEquals(label).assertHasClickAction()
         click("more")
         click("layout-tickets")
+        shown("feed").performScrollToIndex(3)
         shown("film-p01").assertContentDescriptionContains("待看", substring = true)
         click("months-2026")
         shown("month-2026-7").performScrollTo().performClick()
