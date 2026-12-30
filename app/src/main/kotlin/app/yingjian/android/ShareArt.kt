@@ -39,7 +39,10 @@ internal suspend fun cardSource(shelf: Shelf, id: String?, year: Int?, catalog: 
     CardSource(shelf, film, stats, images)
 }
 
-internal class ShareArt(private val source: CardSource, private val dark: Boolean, private val logos: LogoStore) {
+internal class ShareArt(
+    private val source: CardSource, private val dark: Boolean, private val logos: LogoStore,
+    private val fields: List<RecordCustomField> = emptyList()
+) {
     private val bg = if (dark) 0xff0d0c0b.toInt() else 0xffeae3d7.toInt()
     private val paper = if (dark) 0xff1a1816.toInt() else 0xfffffdf8.toInt()
     private val tile = if (dark) 0xff24211e.toInt() else 0xfff4efe6.toInt()
@@ -218,11 +221,13 @@ internal class ShareArt(private val source: CardSource, private val dark: Boolea
         val hall = wrap(r.hall.ifBlank { "—" }, 153f)
         val seat = wrap(r.seat.ifBlank { "—" }, 153f)
         val note = r.note?.takeIf { it.isNotEmpty() }?.let { wrap(it, 320f) }.orEmpty()
+        val details = fields.map { wrap(it.name, 320f, 10f, bold) to wrap(it.value, 320f) }
         val dateY = 366f + (title.size - 1) * 30
         val cinemaY = dateY + 44f
         val hallY = cinemaY + 51f + max(0, cinema.size * 17 - 22) + if (r.region.isNotEmpty()) 17f else 0f
         val priceY = hallY + 44f + (max(hall.size, seat.size) - 1) * 17
-        val perforation = priceY + 53f + if (note.isEmpty()) 0f else 27f + note.size * 17
+        val fieldsY = priceY + 44f + if (note.isEmpty()) 0f else 27f + note.size * 17
+        val perforation = fieldsY + 9f + details.sumOf { (name, value) -> 12 + name.size * 15 + value.size * 17 }
         return page(perforation + 110f) {
             val tint = brush(tile)
             tint.shader = LinearGradient(18f, 18f, 382f, 262f, tile, paper, Shader.TileMode.CLAMP)
@@ -252,6 +257,12 @@ internal class ShareArt(private val source: CardSource, private val dark: Boolea
             field("座位", seat, hallY, 207f)
             field("票价", listOf(film.priceLabel), priceY, font = numbers)
             if (note.isNotEmpty()) field("备注", note, priceY + 44)
+            var y = fieldsY
+            details.forEach { (name, value) ->
+                name.forEach { text(it, 40f, y, 10f, muted, bold); y += 15f }
+                value.forEach { text(it, 40f, y, 14f, ink, medium); y += 17f }
+                y += 12f
+            }
             tear(perforation)
             barcode(film.ticketNumber, 40f, perforation + 21f, 140f, 32f)
             text("NO.${film.ticketNumber}", 40f, perforation + 59f, 10f, muted, numbers, tracking = 2f)
@@ -264,27 +275,38 @@ internal class ShareArt(private val source: CardSource, private val dark: Boolea
         }
     }
 
-    private fun landscape(f: Film): Bitmap = page(315f, true) {
-        val r = f.record
-        poster(f, 40f, 46.5f, 148f, false)
-        line(210f, 34f, 210f, 281f, true)
-        text("影见 · CINEMA JOURNAL", 232f, 37f, 10f, accent, bold, tracking = 2.2f)
-        text("第 ${f.ordinal} 部", 560f, 37f, 11f, muted, numbers, right = true)
-        val title = wrap(r.title, 328f, 22f, bold)
-        title.take(2).forEachIndexed { i, value ->
-            text(if (i == 1 && title.size > 2) value + "…" else value, 232f, 61f + 25 * i, 22f, ink, bold, 328f)
+    private fun landscape(f: Film): Bitmap {
+        val labelWidth = (fields.maxOfOrNull { type(11f, normal).measureText(it.name) } ?: 0f).coerceIn(26f, 96f)
+        val details = fields.map { wrap(it.name, labelWidth, 11f, normal) to wrap(it.value, 316f - labelWidth, 12.5f) }
+        val extra = details.sumOf { (name, value) -> 5 + max(name.size, value.size) * 16 }.toFloat()
+        return page(315f + extra, true) {
+            val r = f.record
+            poster(f, 40f, 46.5f + extra / 2, 148f, false)
+            line(210f, 34f, 210f, 281f + extra, true)
+            text("影见 · CINEMA JOURNAL", 232f, 37f, 10f, accent, bold, tracking = 2.2f)
+            text("第 ${f.ordinal} 部", 560f, 37f, 11f, muted, numbers, right = true)
+            val title = wrap(r.title, 328f, 22f, bold)
+            title.take(2).forEachIndexed { i, value ->
+                text(if (i == 1 && title.size > 2) value + "…" else value, 232f, 61f + 25 * i, 22f, ink, bold, 328f)
+            }
+            tags(f, 232f, if (title.size > 1) 122f else 98f)
+            listOf("日期" to f.fullDate, "影院" to r.cinema, "影厅" to listOf(r.hall, r.seat)
+                .filter { it.isNotBlank() }.joinToString(" · "), "票价" to f.priceLabel).forEachIndexed { i, pair ->
+                val top = 157f + i * 21f
+                text(pair.first, 232f, top, 11f, muted)
+                text(pair.second.ifEmpty { "—" }, 270f, top - 1f, 12.5f, ink, if (i == 0 || i == 3) numbers else medium, 290f)
+            }
+            var y = 241f
+            details.forEach { (name, value) ->
+                name.forEachIndexed { i, row -> text(row, 232f, y + i * 16, 11f, muted) }
+                value.forEachIndexed { i, row -> text(row, 244f + labelWidth, y - 1f + i * 16, 12.5f, ink, medium) }
+                y += 5f + max(name.size, value.size) * 16
+            }
+            line(232f, 246f + extra, 560f, 246f + extra, true)
+            barcode(f.ticketNumber, 232f, 256f + extra, 112f, 22f)
+            text("NO.${f.ticketNumber}", 354f, 262f + extra, 10f, muted, numbers)
+            r.note?.let { text(it, 560f, 261f + extra, 11f, accent, normal, 116f, true) }
         }
-        tags(f, 232f, if (title.size > 1) 122f else 98f)
-        listOf("日期" to f.fullDate, "影院" to r.cinema, "影厅" to listOf(r.hall, r.seat)
-            .filter { it.isNotBlank() }.joinToString(" · "), "票价" to f.priceLabel).forEachIndexed { i, pair ->
-            val top = 157f + i * 21f
-            text(pair.first, 232f, top, 11f, muted)
-            text(pair.second.ifEmpty { "—" }, 270f, top - 1f, 12.5f, ink, if (i == 0 || i == 3) numbers else medium, 290f)
-        }
-        line(232f, 246f, 560f, 246f, true)
-        barcode(f.ticketNumber, 232f, 256f, 112f, 22f)
-        text("NO.${f.ticketNumber}", 354f, 262f, 10f, muted, numbers)
-        r.note?.let { text(it, 560f, 261f, 11f, accent, normal, 116f, true) }
     }
 
     private fun annual(s: Statistics): Bitmap {

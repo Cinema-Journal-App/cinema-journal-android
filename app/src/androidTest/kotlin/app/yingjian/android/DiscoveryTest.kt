@@ -56,6 +56,15 @@ class DiscoveryTest {
     private fun waitFor(block: () -> Boolean) = compose.waitUntil(12000, block)
     private fun poster(): JSONObject = JSONObject(snapshot.readText()).getJSONObject("posters").getJSONObject("银河漫游|2026")
 
+    @Test fun searchCustomFieldsFromIos() {
+        launch(test.context.assets.open("custom_fields.ios.json").bufferedReader().use { it.readText() })
+        click("search")
+        node("query").performTextInput("同行人 Yui 2027")
+        waitFor { model.search.results?.ids == listOf("custom-abc") }
+        click("result-custom-abc")
+        compose.onNodeWithContentDescription("同行人，Yui").performScrollTo().assertIsDisplayed()
+    }
+
     @Test fun dismissingSearchKeyboardKeepsTextAndScopedResults() {
         launch(sample)
         click("search")

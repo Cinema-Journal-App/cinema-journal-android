@@ -346,6 +346,7 @@ fun TicketStub(film: Film) {
                 }
             }
             r.note?.takeIf { it.isNotBlank() }?.let { TicketField("备注", it) }
+            r.customFields.forEach { TicketField(it.name, it.value) }
         }
         Row(Modifier.height(100.dp).fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {

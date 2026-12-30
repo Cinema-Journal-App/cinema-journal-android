@@ -16,11 +16,15 @@ import java.util.Locale
 fun localDay(): String = SimpleDateFormat("yyyy.MM.dd", Locale.ROOT).format(Date())
 
 @Serializable
+data class RecordCustomField(val name: String, val value: String)
+
+@Serializable
 data class Movie(
     val id: String, val title: String, val date: String,
     val cinema: String, val hall: String, val seat: String, val region: String,
     val special: String?, val format: String, val note: String?,
-    val price: Double?, val currency: String, val year: Int, val updatedAt: Long
+    val price: Double?, val currency: String, val year: Int, val updatedAt: Long,
+    val customFields: List<RecordCustomField> = emptyList()
 )
 
 @Serializable
@@ -28,7 +32,8 @@ data class Draft(
     val title: String = "", val date: String = localDay(),
     val cinema: String = "", val hall: String = "", val seat: String = "", val region: String = "",
     val special: String = "", val format: String = "2D", val note: String = "",
-    val priceText: String = "", val currency: String = "CNY"
+    val priceText: String = "", val currency: String = "CNY",
+    val customFields: List<RecordCustomField> = emptyList()
 )
 
 @Serializable
@@ -62,7 +67,7 @@ data class Film(
         ).filter { it.isNotBlank() }.joinToString("，")
 
     fun draft() = with(record) {
-        Draft(title, date, cinema, hall, seat, region, special.orEmpty(), format, note.orEmpty(), priceText, currency)
+        Draft(title, date, cinema, hall, seat, region, special.orEmpty(), format, note.orEmpty(), priceText, currency, customFields)
     }
 }
 
@@ -79,7 +84,8 @@ data class Cinema(val key: String, val label: String, val name: String, val regi
 data class Library(
     val items: List<Film>, val sections: List<YearBlock>, val featured: List<Feature>,
     val canShuffle: Boolean, val cinemas: List<Cinema>, val regions: List<String>, val regionCount: Int, val cinemaCount: Int,
-    val formats: List<String>, val regionByCinema: Map<String, String>
+    val formats: List<String>, val regionByCinema: Map<String, String>,
+    val customFieldNames: List<String> = emptyList()
 ) {
     // 统计随片库快照一起更新，0 与年份分页的“全部年份”一致。
     internal val reports by lazy { java.util.concurrent.ConcurrentHashMap<Int, Statistics>() }

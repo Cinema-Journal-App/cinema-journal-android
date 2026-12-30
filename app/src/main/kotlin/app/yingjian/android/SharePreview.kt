@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
@@ -83,8 +84,11 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     var source by remember(shelf, year, retry) { mutableStateOf<CardSource?>(null) }
-    var failed by remember(shelf, year, retry, layout, dark) { mutableStateOf(false) }
-    var preview by remember(source, layout, dark) { mutableStateOf<Preview?>(null) }
+    val fields = shelf.library.byId[target.record]?.record?.customFields.orEmpty()
+    var shared by remember(target.record, fields) { mutableStateOf(emptySet<Int>()) }
+    val shown = fields.filterIndexed { i, _ -> i in shared }
+    var failed by remember(shelf, year, retry, layout, dark, shown) { mutableStateOf(false) }
+    var preview by remember(source, layout, dark, shown) { mutableStateOf<Preview?>(null) }
     fun message(text: String) { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
     fun save(file: File, uri: Uri? = null) {
         saving = true
@@ -106,7 +110,7 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
         } catch (_: Exception) { failed = true }
     }
     val selected = source
-    LaunchedEffect(selected, layout, dark) {
+    LaunchedEffect(selected, layout, dark, shown) {
         if (selected == null) return@LaunchedEffect
         try {
             preview = withContext(Dispatchers.IO) {
@@ -116,7 +120,7 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
                 directory.listFiles()?.filter { it.lastModified() < now - 86400000L }?.forEach { it.delete() }
                 val name = if (annual) "影见-${year}年度报告" else "影见-${selected.film?.ticketNumber}"
                 val file = File(directory, "$name-$now.png")
-                ShareArt(selected, dark, logos).render(layout, file)
+                ShareArt(selected, dark, logos, shown).render(layout, file)
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(file.path, options)
                 options.inJustDecodeBounds = false
@@ -150,6 +154,27 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
                     shelf.library.sections.forEach { section ->
                         DropdownMenuItem(text = { Text("${section.year} 年") }, modifier = Modifier.testTag("share-${section.year}"),
                             onClick = { menu = false; year = section.year })
+                    }
+                }
+            }
+        }
+        if (!annual && fields.isNotEmpty()) {
+            Box(Modifier.widthIn(max = 650.dp).fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().testTag("shareFields").clickable { menu = true }
+                    .padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("显示自定义栏", Modifier.weight(1f), fontSize = 14.sp, color = colors.ink)
+                    Text(if (shared.isEmpty()) "全部隐藏" else "已选 ${shared.size} 项", fontSize = 14.sp, color = colors.muted)
+                    Spacer(Modifier.width(8.dp))
+                    Chevron(colors.muted, Modifier.size(10.dp).rotate(90f))
+                }
+                JournalMenu(menu, { menu = false }) {
+                    fields.forEachIndexed { i, field ->
+                        DropdownMenuItem(
+                            text = { Text("${field.name} · ${field.value}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            leadingIcon = { Checkbox(i in shared, onCheckedChange = null) },
+                            modifier = Modifier.testTag("shareField-$i"),
+                            onClick = { shared = if (i in shared) shared - i else shared + i }
+                        )
                     }
                 }
             }

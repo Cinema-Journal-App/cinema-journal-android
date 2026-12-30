@@ -102,6 +102,70 @@ private fun Choices(items: List<String>, current: String, choose: (String) -> Un
 }
 
 @Composable
+private fun CustomFields(fields: List<RecordCustomField>, history: List<String>, change: (List<RecordCustomField>) -> Unit) {
+    var focus by remember { mutableStateOf<String?>(null) }
+    fun add(name: String) {
+        val empty = if (name.isEmpty()) -1 else fields.indexOfLast { it.name.isBlank() }
+        if (empty >= 0) {
+            change(fields.mapIndexed { i, field -> if (i == empty) field.copy(name = name) else field })
+        } else {
+            change(fields + RecordCustomField(name, ""))
+        }
+        val index = if (empty >= 0) empty else fields.size
+        focus = if (name.isEmpty()) "customName-$index" else "customValue-$index"
+    }
+    FieldGroup("自定义栏") {
+        key(fields.size) {
+            fields.forEachIndexed { index, field ->
+                val name = "customName-$index"
+                val value = "customValue-$index"
+                val (nameFocus, valueFocus) = remember { FocusRequester.createRefs() }
+                if (focus == name || focus == value) {
+                    LaunchedEffect(focus) {
+                        if (focus == name) nameFocus.requestFocus() else valueFocus.requestFocus()
+                        focus = null
+                    }
+                }
+                fun replace(updated: RecordCustomField) = change(fields.toMutableList().apply { set(index, updated) })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Entry(name, "栏名", field.name, "如同行人", Modifier.weight(1f)
+                        .focusRequester(nameFocus).focusProperties { next = valueFocus }) {
+                        replace(field.copy(name = it))
+                    }
+                    IconButton({ change(fields.filterIndexed { i, _ -> i != index }) }, Modifier.testTag("removeCustom-$index")) {
+                        Icon(Icons.Default.Delete, "删除自定义栏 ${field.name}", tint = colors.muted)
+                    }
+                }
+                Entry(value, "内容", field.value, "填写内容", Modifier.focusRequester(valueFocus), singleLine = false) {
+                    replace(field.copy(value = it))
+                }
+                if (field.name.isBlank() != field.value.isBlank()) {
+                    Text("请补全栏名和内容，或删除这一栏", Modifier.padding(bottom = 10.dp), color = colors.accent, fontSize = 12.sp)
+                }
+                HorizontalDivider(color = colors.line)
+            }
+        }
+        TextButton({ add("") }, Modifier.testTag("addCustomField"), contentPadding = PaddingValues(0.dp)) {
+            Icon(Icons.Default.Add, null)
+            Text("添加自定义栏")
+        }
+        val used = fields.map { it.name.trim() }
+        val options = (history + listOf("同行人", "票类", "购票平台", "电影节")).distinct().filterNot { it in used }.take(8)
+        if (options.isNotEmpty()) {
+            Row(Modifier.padding(bottom = 14.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                options.forEach { name ->
+                    Text(name, Modifier.clip(CircleShape).background(colors.ink.copy(.06f)).clickable { add(name) }
+                        .padding(horizontal = 11.dp, vertical = 6.dp), color = colors.ink, fontSize = colors.chip, maxLines = 1)
+                }
+            }
+        }
+    }
+    Text("只记在这次观影里。分享票根时，可单独选择要显示的栏。", Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+        color = colors.muted, fontSize = 12.sp, lineHeight = 18.sp)
+}
+
+@Composable
 private fun DateFields(date: String, onChange: (String) -> Unit) {
     val context = LocalContext.current
     val reduced = LocalReducedMotion.current
@@ -157,7 +221,8 @@ fun Editor(ui: JournalState, model: JournalModel) {
     val options = shelf.options
     val draft = editor.draft
     val adding = editor.id.isEmpty() || editor.before != null
-    val enabled = draft.title.isNotBlank() && !ui.busy && editor.ticket.progress.isEmpty() && editor.ticket.pendingId == null
+    val enabled = draft.title.isNotBlank() && !ui.busy && editor.ticket.progress.isEmpty() && editor.ticket.pendingId == null &&
+        draft.customFields.none { it.name.isBlank() != it.value.isBlank() }
     val image = editor.ticket.image ?: if (!adding && !editor.ticket.remove)
         archivedTicket(model.photos, editor.id, ui.photoRevision) else null
     val marks = editor.marked()
@@ -249,6 +314,7 @@ fun Editor(ui: JournalState, model: JournalModel) {
                 HorizontalDivider(color = colors.line)
                 Entry("note","备注",draft.note,"点映 / 路演 / 配音版本…", Modifier.focusRequester(note), singleLine = false) { model.revise(draft.copy(note = it)) }
             }
+            CustomFields(draft.customFields, data.customFieldNames) { model.revise(draft.copy(customFields = it)) }
             if (adding) {
                 Spacer(Modifier.height(22.dp))
                 OutlinedButton({ save(true) },

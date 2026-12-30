@@ -218,7 +218,7 @@ fun SearchScreen(ui: JournalState, model: JournalModel) {
                 if (ui.tickets) "切换为海报墙" else "切换为票根卡片", model::toggleLayout, Modifier.testTag("resultLayout"))
         }
         key(session) {
-            QueryField(f.query, "片名、影院、城市、制式、备注", "query", { session.filter = f.copy(query = it) },
+            QueryField(f.query, "片名、影院、城市、制式、备注、自定义栏", "query", { session.filter = f.copy(query = it) },
                 focus = !session.focused, dismissKeyboard = true)
             LaunchedEffect(Unit) { session.focused = true }
             Filters(library, session)

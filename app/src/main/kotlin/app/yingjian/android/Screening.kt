@@ -611,6 +611,12 @@ private fun TicketBack(film: Film, width: Dp, cover: Boolean) {
                     }
                 }
             }
+            r.customFields.forEach { field ->
+                Column(Modifier.clearAndSetSemantics { contentDescription = "${field.name}，${field.value}" }) {
+                    Text(field.name, fontSize = 10.sp, lineHeight = 14.sp, color = muted)
+                    Text(field.value, fontSize = 13.sp, lineHeight = 17.sp, color = ink)
+                }
+            }
         }
         Canvas(Modifier.fillMaxWidth().height(1.dp)) {
             drawLine(Color.White.copy(.28f), Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),

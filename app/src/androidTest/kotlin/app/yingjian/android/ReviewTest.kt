@@ -137,6 +137,30 @@ class ReviewTest {
         return file
     }
 
+    @Test fun sharedFieldsAreOptInPerRowAndResetAfterClosing() {
+        val data = JSONObject(sample).put("schema", 6)
+        data.getJSONArray("records").getJSONObject(1).put("customFields", org.json.JSONArray()
+            .put(JSONObject().put("name", "同行人").put("value", "小林"))
+            .put(JSONObject().put("name", "同行人").put("value", "小艺\n小安")))
+        launch(data.toString())
+        click("film-p02")
+        click("share")
+        val hidden = rendered(2238, 1)
+        click("shareFields")
+        click("shareField-1")
+        rendered(2421, 2)
+        click("shareField-1")
+        assertArrayEquals(hidden.readBytes(), rendered(2238, 3).readBytes())
+        click("shareField-0")
+        rendered(2370, 4)
+        androidx.test.espresso.Espresso.pressBack()
+        click("layout-1")
+        rendered(672, 5)
+        click("shareDone")
+        click("share")
+        rendered(2238, 6)
+    }
+
     @Test fun sixPngsReusePreviewForSaveAndShare() {
         app.getSharedPreferences("journal", 0).edit().putString("appearance", Appearance.Dark.name).commit()
         launch()

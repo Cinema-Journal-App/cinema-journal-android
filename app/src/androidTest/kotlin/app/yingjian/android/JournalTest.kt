@@ -263,6 +263,43 @@ class JournalTest {
         assertEquals("IMAX COLA", records().getJSONObject(0).getString("special"))
     }
 
+    @Test fun customFieldsFollowTheViewingAndOnlySuggestNames() {
+        launch()
+        click("add")
+        shown("title").performTextInput("午夜专场")
+        shown("addCustomField").performScrollTo().performClick()
+        shown("customName-0").assertIsFocused().performTextInput("  映后交流  ")
+        shown("save").assertIsNotEnabled()
+        shown("customName-0").performImeAction()
+        shown("customValue-0").assertIsFocused().performTextInput("  主创见面\n第二场 ")
+        shown("saveNext").performScrollTo()
+        compose.onNodeWithText("同行人").assertIsDisplayed().performClick()
+        shown("customValue-1").assertIsFocused().performTextInput("小艺")
+        shown("saveNext").performScrollTo().performClick()
+        gone("customValue-0")
+        val record = records().getJSONObject(0)
+        val fields = record.getJSONArray("customFields")
+        assertEquals(2, fields.length())
+        assertEquals("映后交流", fields.getJSONObject(0).getString("name"))
+        assertEquals("主创见面\n第二场", fields.getJSONObject(0).getString("value"))
+        shown("saveNext").performScrollTo()
+        compose.onNodeWithText("映后交流").assertIsDisplayed().performClick()
+        shown("customValue-0").assertTextContains("")
+        launch()
+        click("film-" + record.getString("id"))
+        compose.onNodeWithContentDescription("同行人，小艺").performScrollTo().assertIsDisplayed()
+        click("edit")
+        shown("customValue-0").performScrollTo().performClick()
+        click("removeCustom-0")
+        shown("customValue-0").assertTextContains("小艺").performTextReplacement("小林")
+        click("save")
+        gone("save")
+        val remaining = records().getJSONObject(0).getJSONArray("customFields")
+        assertEquals(1, remaining.length())
+        assertEquals("同行人", remaining.getJSONObject(0).getString("name"))
+        assertEquals("小林", remaining.getJSONObject(0).getString("value"))
+    }
+
     @Test fun offlineSaveNextRestartAndDuplicate() {
         launch()
         click("add")
@@ -390,7 +427,7 @@ class JournalTest {
     }
 
     @Test fun unknownSchemaAndCorruptFileArePreserved() {
-        val newer = """{"schema":6,"records":[]}"""
+        val newer = """{"schema":7,"records":[]}"""
         launch(newer)
         shown("retry")
         compose.onNodeWithText("请更新应用", substring = true).assertExists()

@@ -204,7 +204,7 @@ class SyncTest {
         tag = "\"v1\""
         save(config.copy(passphrase = "other"))
         assertTrue(idle().sync.error.orEmpty().contains("口令"))
-        file = encryptText("""{"schema":6,"records":[]}""", config.passphrase)
+        file = encryptText("""{"schema":7,"records":[]}""", config.passphrase)
         save()
         assertTrue(idle().sync.error.orEmpty().contains("更高版本"))
         file = encryptText("[]", config.passphrase)

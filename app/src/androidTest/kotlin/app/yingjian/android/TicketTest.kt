@@ -132,7 +132,10 @@ class TicketTest {
     }
 
     @Test fun clipboardReviewCompleteUndoAndArchive() {
-        snapshot.writeText(sample)
+        val original = JSONObject(sample).put("schema", 6)
+        original.getJSONArray("records").getJSONObject(8).put("customFields", org.json.JSONArray()
+            .put(JSONObject().put("name", "同行人").put("value", "小林")))
+        snapshot.writeText(original.toString())
         start()
         click("add")
         val source = uri("month")
@@ -151,14 +154,17 @@ class TicketTest {
         assertEquals("p09", editor.id)
         assertEquals("新增草稿", editor.before?.note)
         assertEquals("", editor.draft.note)
+        assertEquals("小林", editor.draft.customFields.single().value)
         node("undoComplete").performScrollTo().assertIsDisplayed().performClick()
         assertEquals("新增草稿", editor.draft.note)
+        assertTrue(editor.draft.customFields.isEmpty())
         node("complete").performScrollTo().assertIsDisplayed().performClick()
         click("save")
         waitFor { state.editing == null }
         val library = state.shelf!!.library
         assertEquals(36, library.items.size)
         assertEquals("2026.07.18", library.byId.getValue("p09").record.date)
+        assertEquals("小林", library.byId.getValue("p09").record.customFields.single().value)
         val photo = BitmapFactory.decodeFile(File(photos, "p09.jpg").path)
         assertEquals(2000, photo.width)
         val qr = (1440..1820).map { Color.red(photo.getPixel(it, 690)) }
