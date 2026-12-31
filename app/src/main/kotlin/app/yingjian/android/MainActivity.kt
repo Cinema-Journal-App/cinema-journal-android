@@ -334,6 +334,7 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
                                 when (page) {
                                     Page.Home, Page.Detail -> Unit
                                     Page.Stats -> StatsScreen(latest, model, reduced)
+                                    Page.StatsYear -> StatsScreen(latest, model, reduced, initialYear = latest.statsYear)
                                     Page.Visits -> VisitsScreen(latest, model)
                                     Page.Share -> SharePreview(latest, model)
                                     Page.Screening -> remember { latest.screening }?.let { reel ->

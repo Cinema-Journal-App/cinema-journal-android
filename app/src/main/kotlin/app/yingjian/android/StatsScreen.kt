@@ -61,11 +61,12 @@ internal fun Delta(delta: Long, percent: Long?, prefix: String = "") {
 }
 
 @Composable
-fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean) {
+fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean, initialYear: Int? = null) {
     val shelf = ui.shelf ?: return
     val library = shelf.library
     val years = remember(library.sections) { library.sections.map { it.year } }
-    var selection by rememberSaveable { mutableStateOf<Int?>(null) }
+    val isDrillDown = initialYear != null
+    var selection by rememberSaveable(initialYear) { mutableStateOf(initialYear) }
     val year = selection?.takeIf { it in years }
     LaunchedEffect(years) { selection = year }
     val reportYear = year ?: years.firstOrNull()
@@ -75,9 +76,15 @@ fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean) {
     fun page(index: Int) {
         scope.launch { if (reduced) pager.scrollToPage(index) else pager.animateScrollToPage(index) }
     }
+    fun switchYear(target: Int?) {
+        if (isDrillDown && target == null) model.back() else selection = target
+    }
+    fun drillDown(target: Int) {
+        if (isDrillDown) selection = target else model.openStatsYear(target)
+    }
     var spend by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().background(colors.paper), horizontalAlignment = Alignment.CenterHorizontally) {
-        ToolHeader("观影统计", model) {
+        ToolHeader(if (isDrillDown) "${year ?: initialYear} 年统计" else "观影统计", model) {
             if (reportYear != null) BarButton(BarSymbol.Share, "年度报告", share, Modifier.testTag("annual"))
         }
         if (reportYear == null) {
@@ -92,7 +99,7 @@ fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean) {
             val margin = if (wide) 24.dp else 18.dp
             Column {
                 Column(Modifier.padding(horizontal = margin).padding(bottom = 12.dp)) {
-                    Summary(stats, shelf.options, years, year) { selection = it }
+                    Summary(stats, shelf.options, years, year, ::switchYear)
                     Segments(pager, year != null, ::page)
                 }
                 HorizontalDivider(color = colors.line)
@@ -113,13 +120,13 @@ fun StatsScreen(ui: JournalState, model: JournalModel, reduced: Boolean) {
                             contentPadding = PaddingValues(margin, 14.dp, margin, 44.dp + bottomInset),
                             verticalArrangement = Arrangement.spacedBy(22.dp)) {
                             when (index) {
-                                0 -> trends(stats, wide, model, spend, { spend = it }, { selection = it }) { month, day ->
+                                0 -> trends(stats, wide, model, spend, { spend = it }, ::drillDown) { month, day ->
                                     date = stats.calendarDate(month, day)
                                     jump = true
                                     page(2)
                                 }
                                 1 -> preferences(stats, wide, library, model)
-                                2 -> ledger(stats, wide, shelf, model, reportYear, share, { selection = it },
+                                2 -> ledger(stats, wide, shelf, model, reportYear, share, ::drillDown,
                                     date ?: stats.calendarDate(), { date = it })
                             }
                         }

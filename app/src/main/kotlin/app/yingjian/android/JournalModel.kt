@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class Page { Home, Stats, Visits, Share, Screening, Search, Cinemas, Merges, Map, Cinema, ChangeCinema, Location, Titles, Detail, Editor, Poster, Settings, Sync, Keys, Vision, Privacy }
+enum class Page { Home, Stats, StatsYear, Visits, Share, Screening, Search, Cinemas, Merges, Map, Cinema, ChangeCinema, Location, Titles, Detail, Editor, Poster, Settings, Sync, Keys, Vision, Privacy }
 data class SyncStatus(
     val configured: Boolean = false, val running: Boolean = false, val error: String? = null,
     val lastSuccess: Long = 0, val pending: Boolean = false
@@ -50,7 +50,7 @@ data class JournalState(
     val detail: Browsing? = null, val editing: Editing? = null,
     val undo: Deleted? = null, val returnTo: String? = null,
     val visits: VisitGroup? = null, val sharing: ShareTarget? = null, val screening: Screening? = null,
-    val tool: Page? = null, val posterFor: String? = null,
+    val tool: Page? = null, val statsYear: Int? = null, val posterFor: String? = null,
     val venuePages: List<Page> = emptyList(), val cinema: String? = null,
     val ignoredCinemas: Set<String> = emptySet(), val venueTask: VenueTask? = null,
     val ignoredTitles: Set<String> = emptySet(), val photoRevision: Int = 0, val waiting: Int = 0,
@@ -61,6 +61,7 @@ data class JournalState(
     val screens get() = buildList {
         add(Page.Home)
         tool?.let { add(it) }
+        if (statsYear != null) add(Page.StatsYear)
         if (visits != null) add(Page.Visits)
         addAll(venuePages)
         if (detail != null) add(Page.Detail)
@@ -187,7 +188,8 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun stats() { if (!ui.busy) ui = ui.copy(tool = Page.Stats) }
+    fun stats() { if (!ui.busy) ui = ui.copy(tool = Page.Stats, statsYear = null) }
+    fun openStatsYear(year: Int) { if (!ui.busy) ui = ui.copy(statsYear = year) }
     fun visits(title: String, ids: List<String>) {
         if (!ui.busy) ui = ui.copy(visits = VisitGroup(title, ids))
     }
@@ -351,6 +353,7 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
             ui.detail != null -> ui = ui.copy(returnTo = ui.detail?.current.takeIf { ui.tool == null && ui.venuePages.isEmpty() }, detail = null)
             ui.venuePages.isNotEmpty() -> ui = ui.copy(venuePages = ui.venuePages.dropLast(1))
             ui.visits != null -> ui = ui.copy(visits = null)
+            ui.statsYear != null -> ui = ui.copy(statsYear = null)
             ui.tool != null -> ui = ui.copy(tool = null, notice = null)
         }
         nextTicket()
