@@ -8,7 +8,12 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.unit.DpRect
@@ -273,5 +278,134 @@ class CoverFlowTest {
             assertFalse(has("next"))
             assertFalse(has("previous"))
         }
+    }
+
+    @Test fun coverModesFollowTheSelectedFilm() {
+        snapshot.writeText(sample.toString())
+        val films = loadCoverFilms(app.filesDir.path)
+        prefs.edit().putString("coverId", films.first().id).commit()
+        ActivityScenario.launch(CoverFlowActivity::class.java).use { scenario ->
+            node("screening").performTouchInput { click(percentOffset(.5f, .04f)) }
+            node("next").performClick()
+            node("coverWallMode").performClick()
+            node("wallTitle").assertTextEquals(films[1].record.title)
+            scenario.recreate()
+            assertEquals("wall", prefs.getString("coverMode", null))
+            assertEquals(films[1].id, prefs.getString("coverId", null))
+            node("wall-${films.first().id}").performClick()
+            node("ticketBack").assertIsDisplayed()
+            node("coverFlowMode").performClick()
+            node("playTitle").assertTextEquals(films.first().record.title)
+            assertFalse(has("ticketBack"))
+            scenario.recreate()
+            node("playTitle").assertTextEquals(films.first().record.title)
+            assertEquals("flow", prefs.getString("coverMode", null))
+        }
+    }
+
+    @Test fun wallDragChangesFocusAndDeletedTicketFallsBack() {
+        snapshot.writeText(sample.toString())
+        val films = loadCoverFilms(app.filesDir.path)
+        val first = films.first { !it.upcoming }
+        prefs.edit().putString("coverMode", "wall").putString("coverId", "deleted").putBoolean("coverBack", true).commit()
+        ActivityScenario.launch(CoverFlowActivity::class.java).use {
+            node("wallTitle").assertTextEquals(first.record.title)
+            assertFalse(has("ticketBack"))
+        }
+        prefs.edit().putString("coverId", films.first().id).putBoolean("coverBack", false).commit()
+        ActivityScenario.launch(CoverFlowActivity::class.java).use {
+            val step = node("wall-${films.first().id}").fetchSemanticsNode().boundsInRoot.width
+            node("coverWall").performTouchInput {
+                down(center)
+                for (i in 1..12) moveBy(Offset(-step / 12f, 0f), 25)
+                repeat(6) { moveBy(Offset(-.5f, 0f), 25) }
+                up()
+            }
+            node("wallTitle").assertTextEquals(films[1].record.title)
+            node("coverFlowMode").performClick()
+            node("playTitle").assertTextEquals(films[1].record.title)
+        }
+    }
+
+    @Test fun wallNotesScrollAndBackReturnsToWall() {
+        val data = sample
+        data.getJSONArray("records").getJSONObject(1).put("note", "一段很长的观影笔记。".repeat(40))
+        snapshot.writeText(data.toString())
+        prefs.edit().putString("coverMode", "wall").putString("coverId", "p02").commit()
+        ActivityScenario.launch(CoverFlowActivity::class.java).use { scenario ->
+            node("wall-p02").performTouchInput { click(center) }
+            node("ticketBack").performTouchInput { swipe(percentOffset(.48f, .68f), percentOffset(.53f, .32f), 450) }
+            val scroll = SemanticsProperties.VerticalScrollAxisRange
+            val notes = compose.onNode(hasAnyAncestor(hasTestTag("ticketBack")) and SemanticsMatcher.keyIsDefined(scroll),
+                useUnmergedTree = true)
+            assertTrue(notes.fetchSemanticsNode().config[scroll].value() > 0f)
+            node("coverDetail").assertIsDisplayed()
+            scenario.recreate()
+            node("ticketBack").assertIsDisplayed()
+            assertEquals("p02", prefs.getString("coverId", null))
+            assertTrue(prefs.getBoolean("coverBack", false))
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(4000) { !has("ticketBack") }
+            node("wall-p02").assertIsDisplayed()
+            test.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+            compose.waitUntil(4000) { scenario.state == androidx.lifecycle.Lifecycle.State.DESTROYED }
+        }
+    }
+
+    @Test fun compactStubsFitBothControls() {
+        snapshot.writeText(sample.toString())
+        val film = loadCoverFilms(app.filesDir.path).first()
+        val ticket = film.copy(record = film.record.copy(hall = "IMAX 商业激光巨幕厅", seat = "12排13座、14座"))
+        val area = DpRect(0.dp, 0.dp, 122.dp, 150.dp)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            node("feed")
+            for (wall in listOf(false, true)) {
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        JournalTheme(true) {
+                            if (wall) CoverWallStub(ticket, area, {}, {})
+                            else CoverStub(ticket, area, {}, dark = true, onSwitchWall = {})
+                        }
+                    }
+                }
+                node(if (wall) "coverFlowMode" else "coverWallMode").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                node("coverHome").assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText("影见 ↗", useUnmergedTree = true)
+                    .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                assertFalse(layouts.single().hasVisualOverflow)
+            }
+        }
+    }
+
+    @Test fun radialSlotsAndSpotlight() {
+        val slots = wallSlots(120, 100f)
+        assertEquals(Offset.Zero, slots.first())
+        assertEquals(120, slots.distinct().size)
+        assertTrue(slots.zipWithNext().all { (a, b) -> a.getDistance() <= b.getDistance() })
+        assertEquals(118f, slots[1].x, .001f)
+        assertEquals(-59f, slots[3].x, .001f)
+        assertEquals(-171f, slots[3].y, .001f)
+        val stage = Size(360f, 400f)
+        val center = wallLens(Offset.Zero, stage)
+        assertEquals(1.18f, center.scale, .001f)
+        assertEquals(0f, center.dim, .001f)
+        assertEquals(1f, center.alpha, .001f)
+        val edge = wallLens(Offset(360f, 0f), stage)
+        assertTrue(edge.offset.x < 360f && edge.scale < .5f && edge.alpha < 1f)
+        for (pan in listOf(Offset.Zero, Offset(59f, 85.5f), slots.last())) {
+            val cards = slots.map { wallLens(it - pan, stage) }
+            for ((i, a) in cards.withIndex()) for (b in cards.take(i)) {
+                val delta = a.offset - b.offset
+                val half = (a.scale + b.scale) * 50f
+                assertTrue(kotlin.math.abs(delta.x) >= half || kotlin.math.abs(delta.y) >= half * 1.5f)
+            }
+        }
+    }
+
+    @Test fun unfoldFollowsInspection() {
+        assertEquals(CoverHandoff.Detail to "p01", coverHandoffTarget(CoverMode.Flow, "p01", "p02"))
+        assertEquals(CoverHandoff.Detail to "p02", coverHandoffTarget(CoverMode.Wall, "p01", "p02"))
+        assertEquals(CoverHandoff.Home to null, coverHandoffTarget(CoverMode.Wall, "p01", null))
     }
 }

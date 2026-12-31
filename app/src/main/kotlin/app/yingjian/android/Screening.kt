@@ -117,6 +117,11 @@ class Screening(val films: List<Film>, start: String?, random: Boolean) {
         }
     }
 
+    internal fun centerOn(id: String?) {
+        position = order.indexOfFirst { it.id == id }.coerceAtLeast(0).toFloat()
+        jump(position.toInt())
+    }
+
     fun step(n: Int) { jump((index + n + order.size) % order.size) }
     fun flip() { back = !back }
     fun toggle() { playing = !playing; if (playing) back = false }
@@ -133,7 +138,8 @@ class Screening(val films: List<Film>, start: String?, random: Boolean) {
 @Composable
 internal fun ScreeningScreen(
     reel: Screening, reduced: Boolean, reading: Boolean, onExit: () -> Unit,
-    activePage: Boolean = true, onDetail: ((String) -> Unit)? = null, onHome: (() -> Unit)? = null
+    activePage: Boolean = true, onDetail: ((String) -> Unit)? = null, onHome: (() -> Unit)? = null,
+    onSwitchWall: (() -> Unit)? = null
 ) {
     val cover = onDetail != null
     val view = LocalView.current
@@ -148,7 +154,7 @@ internal fun ScreeningScreen(
             if (reel.dragging || reel.scrubbing) reel.jump(reel.center)
         }
     }
-    LaunchedEffect(active) { if (active) focus.requestFocus() }
+    LaunchedEffect(active, activePage) { if (active && activePage) focus.requestFocus() }
     val slide = reel.slide
     LaunchedEffect(slide, reduced) { if (slide != null) reel.settle(slide, reduced) }
     val projecting = active && !cover && reel.playing && !reel.back && !reel.scrubbing
@@ -231,7 +237,7 @@ internal fun ScreeningScreen(
                 .pointerInput(reel) { detectTapGestures { reel.toggleControls() } }) {
                 ScreeningBackdrop(reel, reduced, Modifier.matchParentSize())
                 if (compact) {
-                    if (stub != null) CoverStub(film, stub, onHome, dark = true)
+                    if (stub != null) CoverStub(film, stub, onHome, dark = true, onSwitchWall = onSwitchWall)
                     CoverStage(reel, film, reduced, turn, stub != null,
                         Modifier.fillMaxSize().windowInsetsPadding(stageInsets))
                 } else if (landscape) {
@@ -255,6 +261,7 @@ internal fun ScreeningScreen(
                     .windowInsetsPadding(stageInsets).padding(start = 10.dp, top = 6.dp),
                     enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (stub == null && onSwitchWall != null) CoverModeButton(CoverMode.Wall, onSwitchWall)
                         if (stub == null && onHome != null) CoverLink("影见 ↗", "coverHome", onClick = onHome)
                         CoverLink("详情 ↗", "coverDetail", frosted = true) { onDetail(reel.order[reel.center].id) }
                     }
@@ -264,11 +271,7 @@ internal fun ScreeningScreen(
                 .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
                 .padding(end = 14.dp, top = 4.dp),
                 enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
-                val interaction = remember { MutableInteractionSource() }
-                Box(Modifier.size(48.dp).testTag("closePlay").semantics { contentDescription = "退出放映" }
-                    .clickable(interaction, indication = null, role = Role.Button, onClick = onExit)
-                    .padding(6.dp).frostedSurface(FrostKind.DarkStage, CircleShape)
-                    .indication(interaction, ripple(bounded = false, color = Color.White)), contentAlignment = Alignment.Center) {
+                CoverButton("closePlay", "退出放映", onExit) {
                     BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White)
                 }
             }
@@ -287,6 +290,13 @@ private fun ScreeningBackdrop(reel: Screening, reduced: Boolean, modifier: Modif
     val left = reel.order[position.toInt()]
     val right = reel.order[ceil(position).toInt()]
     val fraction = position - position.toInt()
+    ScreeningBackdrop(reel.order[reel.center], reduced, modifier, left, right, fraction)
+}
+
+@Composable
+internal fun ScreeningBackdrop(
+    film: Film, reduced: Boolean, modifier: Modifier, left: Film = film, right: Film = film, fraction: Float = 0f
+) {
     // 拖动时按实际位置混色，首尾跳转与快扫也从屏幕当前的颜色过渡。
     @Composable fun tone(a: String, b: String): State<Color> {
         val from = remember(a) { hex(a) }
@@ -296,7 +306,7 @@ private fun ScreeningBackdrop(reel: Screening, reduced: Boolean, modifier: Modif
     }
     val top = tone(left.topColor, right.topColor)
     val bottom = tone(left.bottomColor, right.bottomColor)
-    val path = reel.order[reel.center].poster?.poster
+    val path = film.poster?.poster
     val photo = rememberCover(path, 342)
     // 快扫时略过一闪而过的图片，只在模糊层交叉淡化。
     var backdrop by remember { mutableStateOf(photo) }
@@ -346,26 +356,49 @@ internal fun BoxWithConstraintsScope.coverStubBounds(): DpRect? {
 }
 
 @Composable
-private fun CoverLink(label: String, tag: String, frosted: Boolean = false, onClick: () -> Unit) {
+internal fun CoverLink(label: String, tag: String, frosted: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val surface = if (frosted) Modifier.frostedSurface(FrostKind.DarkStage, CircleShape)
         else Modifier.clip(CircleShape).background(Color.White.copy(.13f))
     Box(Modifier.testTag(tag).heightIn(min = 48.dp)
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
-        .padding(if (frosted) ButtonDefaults.TextButtonContentPadding else PaddingValues(3.dp)),
+        .padding(2.dp),
         contentAlignment = Alignment.Center) {
         Text(label, surface.indication(interaction, ripple(bounded = false, color = Color.White))
-            .padding(horizontal = if (frosted) 10.dp else 12.dp, vertical = 8.dp),
+            .padding(horizontal = 6.dp, vertical = 8.dp),
             style = MaterialTheme.typography.labelLarge, fontWeight = if (frosted) FontWeight.Medium else FontWeight.SemiBold,
-            color = Color.White, fontSize = 13.sp, maxLines = 1)
+            color = Color.White, autoSize = TextAutoSize.StepBased(9.sp, 13.sp), maxLines = 1)
     }
 }
 
 @Composable
-internal fun CoverStub(film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Boolean) {
+internal fun CoverStub(
+    film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Boolean,
+    onSwitchWall: (() -> Unit)? = null, onSwitchFlow: (() -> Unit)? = null
+) {
     val r = film.record
+    val compact = area.height < 180.dp && (onSwitchWall != null || onSwitchFlow != null)
+    StubLayout(film, area, onHome, dark, onSwitchWall, onSwitchFlow) { ink ->
+        for (line in listOf(r.hall, r.seat).filter { it.isNotBlank() && it != "?" && it != "？" }) {
+            Text(line, color = ink.copy(.9f), fontSize = 13.sp, lineHeight = 17.sp,
+                autoSize = if (compact) TextAutoSize.StepBased(9.sp, 13.sp) else null,
+                maxLines = if (compact) 1 else 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        }
+        if (r.hall.isBlank() && r.seat.isBlank()) {
+            Text(film.shortFormat, color = ink.copy(.8f), fontSize = 12.sp, maxLines = 1,
+                overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+internal fun StubLayout(
+    film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Boolean,
+    onSwitchWall: (() -> Unit)?, onSwitchFlow: (() -> Unit)?, content: @Composable (Color) -> Unit
+) {
+    val switch = onSwitchWall ?: onSwitchFlow
     val ink = if (dark) Color.White else colors.ink
-    Column(Modifier.absoluteOffset(area.left, area.top).size(area.width, area.height).padding(12.dp)
+    Column(Modifier.absoluteOffset(area.left, area.top).size(area.width, area.height).padding(if (switch == null) 12.dp else 5.dp)
         .testTag("coverStub"), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
         Column(Modifier.weight(1f, fill = false).clipToBounds(), horizontalAlignment = Alignment.CenterHorizontally,
@@ -377,16 +410,12 @@ internal fun CoverStub(film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Bo
                 drawLine(ink.copy(.38f), Offset(0f, center.y), Offset(size.width, center.y), 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
             }
-            for (line in listOf(r.hall, r.seat).filter { it.isNotBlank() && it != "?" && it != "？" }) {
-                Text(line, color = ink.copy(.9f), fontSize = 13.sp, lineHeight = 17.sp,
-                    maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-            }
-            if (r.hall.isBlank() && r.seat.isBlank()) {
-                Text(film.shortFormat, color = ink.copy(.8f), fontSize = 12.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
-            }
+            content(ink)
         }
-        if (onHome != null) CoverLink("影见 ↗", "coverHome", onClick = onHome)
+        if (switch != null || onHome != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            if (switch != null) CoverModeButton(if (onSwitchWall != null) CoverMode.Wall else CoverMode.Flow, switch, stub = true)
+            if (onHome != null) CoverLink("影见 ↗", "coverHome", onClick = onHome)
+        }
     }
 }
 
@@ -562,7 +591,7 @@ private fun ProjectionFormats(film: Film) {
 }
 
 @Composable
-private fun TicketBack(film: Film, width: Dp, cover: Boolean) {
+internal fun TicketBack(film: Film, width: Dp, cover: Boolean) {
     val ink = Color.White.copy(.91f)
     val muted = Color.White.copy(.55f)
     val compact = width < 192.dp

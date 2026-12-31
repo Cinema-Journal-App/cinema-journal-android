@@ -9,6 +9,8 @@ import android.view.Display
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -26,6 +28,14 @@ import kotlinx.coroutines.*
 internal const val COVER_HOME = "app.yingjian.android.COVER_HOME"
 internal const val COVER_FILM = "app.yingjian.android.coverFilm"
 
+internal enum class CoverMode(val pref: String) { Flow("flow"), Wall("wall") }
+internal enum class CoverHandoff { Home, Detail }
+
+internal fun coverHandoffTarget(mode: CoverMode, flowFilmId: String?, wallBackId: String?): Pair<CoverHandoff, String?> {
+    val id = if (mode == CoverMode.Flow) flowFilmId else wallBackId
+    return (if (id == null) CoverHandoff.Home else CoverHandoff.Detail) to id
+}
+
 // 小米内外屏轮流成为默认显示器。用当前面板的比例区分两面，分屏和浮窗不改变面板。
 private val xiaomiFlip by lazy {
     Build.MANUFACTURER.equals("Xiaomi", true) && (Build.DEVICE in setOf("bixi", "ruyi") ||
@@ -42,6 +52,11 @@ internal fun JournalActivity.onFlipCover(): Boolean {
 class CoverFlowActivity : JournalActivity() {
     private val prefs by lazy { getSharedPreferences("journal", MODE_PRIVATE) }
     private var reel by mutableStateOf<Screening?>(null)
+    private var mode by mutableStateOf(CoverMode.Flow)
+    private var wallFocusId: String? = null
+    private var wallBackId by mutableStateOf<String?>(null)
+    private val Screening.activeId get() = if (mode == CoverMode.Wall) wallBackId ?: wallFocusId else order[center].id
+    private val Screening.flipped get() = if (mode == CoverMode.Wall) wallBackId != null else back
     private var loading by mutableStateOf(true)
     private var failed by mutableStateOf(false)
     private var loadJob: Job? = null
@@ -49,6 +64,7 @@ class CoverFlowActivity : JournalActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        mode = CoverMode.entries.firstOrNull { it.pref == prefs.getString("coverMode", null) } ?: CoverMode.Flow
         folded = savedInstanceState?.getBoolean("folded") == true || onFlipCover()
         if (Build.VERSION.SDK_INT >= 30) {
             window.attributes = window.attributes.apply {
@@ -64,7 +80,30 @@ class CoverFlowActivity : JournalActivity() {
                     LocalReducedMotion provides (reduced || reading)) {
                     if (current != null) {
                         key(current) {
-                            ScreeningScreen(current, reduced || reading, reading, ::finish, onDetail = ::openDetail, onHome = ::openHome)
+                            val instant = reduced || reading
+                            AnimatedContent(mode, transitionSpec = {
+                                if (instant) EnterTransition.None togetherWith ExitTransition.None
+                                else {
+                                    val wall = targetState == CoverMode.Wall
+                                    ((fadeIn(tween(240)) + scaleIn(tween(240), initialScale = if (wall) 1.15f else .85f))
+                                        togetherWith (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = if (wall) .85f else 1.15f))).using(null)
+                                }
+                            }, label = "外屏放映") { page ->
+                                if (page == CoverMode.Flow) {
+                                    ScreeningScreen(current, instant, reading, ::finish, activePage = mode == page,
+                                        onDetail = ::openDetail, onHome = ::openHome, onSwitchWall = {
+                                            wallFocusId = current.order[current.center].id
+                                            wallBackId = null
+                                            mode = CoverMode.Wall
+                                        })
+                                } else {
+                                    CoverWall(current.order, wallFocusId, wallBackId, instant, mode == page,
+                                        ::finish, ::openDetail, ::openHome, { wallFocusId = it }, { wallBackId = it }) {
+                                        current.centerOn(wallBackId ?: wallFocusId)
+                                        mode = CoverMode.Flow
+                                    }
+                                }
+                            }
                         }
                     } else {
                         Column(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding().padding(16.dp),
@@ -100,12 +139,15 @@ class CoverFlowActivity : JournalActivity() {
                 if (films.isEmpty()) reel = null
                 else if (reel?.films != films) {
                     val old = reel
-                    val id = old?.let { it.order[it.center].id } ?: prefs.getString("coverId", null)
+                    val id = old?.activeId ?: prefs.getString("coverId", null)
                     val selected = films.firstOrNull { it.id == id } ?: films.firstOrNull { !it.upcoming } ?: films.first()
+                    val flipped = selected.id == id && (old?.flipped ?: prefs.getBoolean("coverBack", false))
+                    wallFocusId = selected.id
+                    wallBackId = selected.id.takeIf { mode == CoverMode.Wall && flipped }
                     reel = Screening(films, selected.id, random = false).apply {
                         playing = false
                         visible = false
-                        back = selected.id == id && (old?.back ?: prefs.getBoolean("coverBack", false))
+                        back = mode == CoverMode.Flow && flipped
                     }
                 }
                 handOffIfUnfolded()
@@ -123,8 +165,9 @@ class CoverFlowActivity : JournalActivity() {
     override fun onPause() {
         reel?.let { current ->
             prefs.edit {
-                putString("coverId", current.order[current.center].id)
-                putBoolean("coverBack", current.back)
+                putString("coverMode", mode.pref)
+                putString("coverId", current.activeId)
+                putBoolean("coverBack", current.flipped)
             }
         }
         super.onPause()
@@ -142,7 +185,13 @@ class CoverFlowActivity : JournalActivity() {
 
     private fun handOffIfUnfolded() {
         if (onFlipCover()) folded = true
-        else if (folded && !isFinishing) reel?.let { openDetail(it.order[it.center].id) }
+        else if (folded && !isFinishing) reel?.let {
+            val (target, id) = coverHandoffTarget(mode, it.order[it.center].id, wallBackId)
+            when (target) {
+                CoverHandoff.Home -> launchMain(Intent(COVER_HOME))
+                CoverHandoff.Detail -> openDetail(requireNotNull(id))
+            }
+        }
     }
 
     private fun openHome() {
@@ -151,12 +200,14 @@ class CoverFlowActivity : JournalActivity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    private fun openDetail(id: String) {
+    private fun openDetail(id: String) = launchMain(Intent().putExtra(COVER_FILM, id))
+
+    private fun launchMain(intent: Intent) {
         val outside = onFlipCover()
         folded = false
         val options = if (!outside && Build.VERSION.SDK_INT >= 26)
             ActivityOptions.makeBasic().setLaunchDisplayId(Display.DEFAULT_DISPLAY).toBundle() else null
-        startActivity(Intent(this, MainActivity::class.java).putExtra(COVER_FILM, id)
+        startActivity(intent.setClass(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), options)
         if (!outside) finish()
     }
