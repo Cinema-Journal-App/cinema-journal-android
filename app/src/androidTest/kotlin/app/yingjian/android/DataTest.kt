@@ -236,9 +236,11 @@ class DataTest {
                 assertEquals("p03", model.state.value.detail?.current)
                 node("back").performClick()
                 node("stats").performClick()
+                node("statsYear").performClick()
                 node("stats-2026").performClick()
-                node("stats-2026").assertIsSelected()
+                node("statsYear").assertTextContains("2026 年", substring = true)
                 sync()
+                node("statsYear").performClick()
                 node("stats-2027").assertIsDisplayed()
                 node("stats-2026").assertIsSelected()
             }

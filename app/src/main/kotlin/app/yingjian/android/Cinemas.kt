@@ -78,12 +78,62 @@ fun VenueScreen(page: Page, ui: JournalState, model: JournalModel) {
 
 @Composable
 internal fun VenueMark(v: Venue, size: Dp = 42.dp) {
+    ChainMark(v.chain, v.name, v.logo, size, v.unknown)
+}
+
+@Composable
+internal fun ChainMark(chain: String, name: String, logo: String?, size: Dp, unknown: Boolean = false) {
     val shape = RoundedCornerShape(size / 4)
-    if (v.logo != null) JournalImage(v.logo, v.chain, Modifier.size(size).clip(shape))
-    else Box(Modifier.size(size).clip(shape).background(if (v.unknown) colors.muted else hex("#827E4A")),
+    if (logo != null) JournalImage(logo, chain, Modifier.size(size).clip(shape))
+    else Box(Modifier.size(size).clip(shape).background(if (unknown) colors.muted else hex("#827E4A")),
         contentAlignment = Alignment.Center) {
-        Text(if (v.unknown) "?" else v.chain.ifBlank { v.name }.take(2), color = Color.White,
+        Text(if (unknown) "?" else chain.ifBlank { name }.take(2), color = Color.White,
             fontSize = (size.value * .33f).sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}
+
+private fun chainColor(chain: String) = when (chain) {
+    "万达" -> 0x005BAC
+    "万象" -> 0x292524
+    "CGV" -> 0xD91E2A
+    "卢米埃" -> 0x5B2C82
+    "博纳", "寰映", "上影", "中影" -> 0xC8102E
+    "奥斯卡", "宝能" -> 0xB45309
+    "幸福蓝海", "银兴" -> 0x0369A1
+    "沃美" -> 0x0F766E
+    "横店", "大地", "华夏", "新天地", "Cinemark" -> 0xB91C1C
+    "英皇" -> 0xA16207
+    "UME", "星美" -> 0x1D4ED8
+    "金逸", "喜满客", "AMC" -> 0xDC2626
+    "耀莱成龙" -> 0x92400E
+    "星轶", "嘉华", "Cinema City" -> 0xBE123C
+    "保利", "文投" -> 0x991B1B
+    "百老汇", "嘉禾" -> 0xEA580C
+    "MCL" -> 0xCA8A04
+    "太平洋" -> 0x0284C7
+    "苏宁" -> 0x1E40AF
+    "海岸" -> 0x0E7490
+    "百丽宫" -> 0x7F1D1D
+    "飞扬" -> 0x2563EB
+    else -> 0x1869AB
+}.let { Color(it or 0xff000000.toInt()) }
+
+@Composable
+internal fun FavoriteVenue(chain: String, name: String, logo: String?, title: String, subtitle: String,
+                           modifier: Modifier, open: () -> Unit) {
+    val brand = chainColor(chain)
+    val end = Color(0xff1c1b1a)
+    Row(modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(colors.card))
+        .background(Brush.horizontalGradient(listOf(brand, lerp(brand, end, .57f), end)))
+        .clickable(interactionSource = null, indication = ripple(color = Color.White), onClick = open).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
+        ChainMark(chain, name, logo, 49.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Eyebrow(title, colors.amber)
+            Text(name, fontSize = 16.sp, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(subtitle, fontSize = 12.sp, color = Color.White.copy(.8f))
+        }
+        Chevron(Color.White.copy(.72f))
     }
 }
 
@@ -173,20 +223,8 @@ private fun Overview(d: VenueDesk?, model: JournalModel, proposals: List<Proposa
         }
         if (d.count > 0 && f.query.isBlank() && f.chain == null && f.region == null) item("favourite") {
             val v = d.venues.first()
-            Row(Modifier.fillMaxWidth().shadow(10.dp, RoundedCornerShape(colors.card))
-                .background(Brush.horizontalGradient(listOf(hex("#1869AB"), hex("#234567"), hex("#1C1B1A"))))
-                .testTag("mostVisited").clickable(interactionSource = null, indication = ripple(color = Color.White)) {
-                    model.cinema(v.key)
-                }.padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                VenueMark(v, 49.dp)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Eyebrow("最常去", colors.amber)
-                    Text(v.name, fontSize = 17.sp, color = Color.White, fontWeight = FontWeight.Bold)
-                    Text("${v.ids.size} 场 · 从 ${v.firstDate.take(7)} 起", fontSize = 12.sp, color = Color.White.copy(.76f))
-                }
-                Chevron(Color.White.copy(.72f))
-            }
+            FavoriteVenue(v.chain, v.name, v.logo, "最常去", "${v.ids.size} 场 · 从 ${v.firstDate.take(7)} 起",
+                Modifier.testTag("mostVisited")) { model.cinema(v.key) }
         }
         item("suggestions") {
             val teal = if (colors.dark) hex("#2DD4BF") else hex("#0F766E")

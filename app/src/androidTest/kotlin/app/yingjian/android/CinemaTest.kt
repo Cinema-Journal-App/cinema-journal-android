@@ -87,8 +87,10 @@ class CinemaTest {
     @Test fun statsRankOpensOnlyTheSelectedCity() {
         launch(sameNameBranches())
         click("stats")
-        node("metric-2").assertTextContains("2")
-        node("statsBody-0").performScrollToNode(hasTestTag("rank-1"))
+        node("statsBody-0")
+        node("statsSummary").assertTextContains("2 家影院", substring = true)
+        click("statsTab-1")
+        node("statsBody-1").performScrollToNode(hasTestTag("rank-1"))
         node("rank-1").assertTextContains("上海").assertTextContains("1 场").performClick()
         node("cinemaRecords")
         assertEquals("上海\n$cbd", model.state.value.cinema)

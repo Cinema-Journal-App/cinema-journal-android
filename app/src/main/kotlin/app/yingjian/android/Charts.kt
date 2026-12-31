@@ -1,9 +1,12 @@
 package app.yingjian.android
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -14,7 +17,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -26,8 +30,9 @@ import kotlin.math.*
 internal fun Switch(labels: List<String>, selected: Int, tag: String, onSelect: (Int) -> Unit) {
     Row(Modifier.background(colors.ink.copy(alpha = .07f), CircleShape).padding(3.dp)) {
         labels.forEachIndexed { i, label ->
+            val bg by animateColorAsState(if (i == selected) colors.surface else Color.Transparent, tween(160))
             Text(label, Modifier.testTag("$tag-$i").clip(CircleShape)
-                .background(if (i == selected) colors.surface else Color.Transparent)
+                .background(bg)
                 .semantics { this.selected = i == selected }.clickable { onSelect(i) }
                 .padding(horizontal = 13.dp, vertical = 5.dp),
                 fontSize = 12.5.sp, lineHeight = 16.sp, color = colors.ink, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Medium)
@@ -36,32 +41,56 @@ internal fun Switch(labels: List<String>, selected: Int, tag: String, onSelect: 
 }
 
 @Composable
-internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: ((Boolean) -> Unit)?) {
+internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: ((Boolean) -> Unit)?, foreign: Boolean = false, open: (Trend) -> Unit = {}) {
     if (points.isEmpty()) return
     var selected by rememberSaveable(title) { mutableIntStateOf(-1) }
+    LaunchedEffect(spend) { selected = -1 }
     val distribution = change == null
     val tone = when {
         distribution -> if (colors.dark) Color(0xFFA68AFF) else Color(0xFF7743ED)
-        spend -> if (colors.dark) Color(0xFF4CDDB1) else Color(0xFF00897C)
+        spend -> if (colors.dark) Color(0xFF38BDF8) else Color(0xFF0284C7)
         else -> colors.amber
     }
     val chosen = points.getOrNull(selected)
     val peak = points.maxBy { it.count }
+    var scanning by remember { mutableStateOf(false) }
+    val haptic = LocalHapticFeedback.current
+    fun toggle(i: Int) { selected = if (selected == i) -1 else i }
     val readout = when {
-        chosen != null -> "${chosen.label} · ${chosen.count} 场 · ¥${chosen.cnySpend.roundToLong()}"
-        distribution -> "最多 ${peak.month} 月（${peak.count} 场）"
-        spend -> "人民币票价累计 ¥${points.sumOf { it.cnySpend }.roundToLong()}（点击节点查看明细）"
-        else -> "峰值 ${peak.label} · ${peak.count} 场（点击柱条查看明细）"
+        chosen != null && distribution -> "${chosen.label} · 历年共 ${chosen.count} 场"
+        chosen != null -> "${chosen.label} · ${chosen.count} 场" +
+            if (chosen.cnySpend > 0 || spend) " · ¥${chosen.cnySpend.roundToLong()}" else ""
+        distribution -> "最常观影 ${peak.month} 月 · 合计 ${peak.count} 场"
+        spend -> "人民币累计 ¥${points.sumOf { it.cnySpend }.roundToLong()}"
+        else -> "峰值 ${peak.label} · ${peak.count} 场"
     }
     val name = if (distribution) "monthly" else "trend"
+    StatHeading(title) {
+        if (change != null) Switch(listOf("场次", "花费"), if (spend) 1 else 0, "metricMode") { change(it == 1) }
+    }
     StatCard(Modifier.testTag(name), spacing = 7.dp) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Caption(title)
-            if (change != null) Switch(listOf("场次", "花费"), if (spend) 1 else 0, "metricMode") { change(it == 1) }
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(readout, Modifier.weight(1f).testTag("$name-value"), fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold, color = when {
+                    chosen == null -> colors.ink
+                    distribution -> tone
+                    else -> colors.accent
+                })
+            if (chosen == null) Text("点按或长按扫查", color = colors.muted, fontSize = 11.sp)
+            else if (!scanning) {
+                if (!distribution && (chosen.year != null || chosen.count > 0)) {
+                    Text(if (chosen.year != null) "查看该年 ›" else "看月历 ›",
+                        Modifier.testTag("trendOpen").pillClick { open(chosen) }.padding(4.dp),
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                }
+                Box(Modifier.size(36.dp).testTag("$name-close").clip(CircleShape)
+                    .semantics { contentDescription = "退出选中" }.clickable { selected = -1 },
+                    contentAlignment = Alignment.Center) {
+                    Text("×", Modifier.background(colors.ink.copy(.085f), CircleShape).padding(horizontal = 6.dp),
+                        color = colors.ink, fontSize = 18.sp, lineHeight = 22.sp)
+                }
+            }
         }
-        Text(readout, Modifier.testTag("$name-value"), fontSize = 11.sp,
-            color = if (chosen != null) colors.accent else colors.muted)
         val values = points.map { if (spend) it.cnySpend.toFloat() else it.count.toFloat() }
         val high = values.max().coerceAtLeast(1f)
         val base = 10f.pow(floor(log10(high)))
@@ -70,22 +99,32 @@ internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: (
         val rows = ceil(high / gap).toInt()
         val limit = gap * rows
         val gridColor = colors.line
-        val height = if (distribution) 118.dp else 182.dp
+        val ruler = colors.ink.copy(.42f)
+        val accent = colors.accent
+        val height = if (distribution) 156.dp else 172.dp
         Row(Modifier.padding(top = 4.dp)) {
             Column(Modifier.height(height + 12.dp), verticalArrangement = Arrangement.SpaceBetween,
                 horizontalAlignment = Alignment.End) {
-                for (i in rows downTo 0) Text((gap * i).roundToLong().toString(), fontSize = 10.sp,
+                for (i in rows downTo 0) Text((if (spend) "¥" else "") + (gap * i).roundToLong().toString(), fontSize = 10.sp,
                     color = colors.muted, fontFamily = mono, lineHeight = 12.sp)
             }
             BoxWithConstraints(Modifier.weight(1f).padding(start = 6.dp, top = 6.dp)) {
                 val spacing = maxWidth / points.size
-                val stride = ceil((if (points.first().year == null) 18.dp else 29.dp) * LocalDensity.current.fontScale / spacing)
-                    .toInt().coerceAtLeast(1)
+                val fontScale = LocalDensity.current.fontScale
+                val ticks = if (points.first().year == null) setOf(0, 2, 5, 8, 11) else {
+                    val count = minOf(points.size, (maxWidth / (36.dp * fontScale)).toInt().coerceIn(2, 6))
+                    if (count == 1) setOf(0) else (0 until count).map {
+                        (it * points.lastIndex.toFloat() / (count - 1)).roundToInt()
+                    }.toSet()
+                }
+                val dashPx = with(LocalDensity.current) { 3.dp.toPx() }
+                val dashEffect = remember(dashPx) { PathEffect.dashPathEffect(floatArrayOf(dashPx, dashPx)) }
+                val areaBrush = remember(tone) { Brush.verticalGradient(listOf(tone.copy(.3f), tone.copy(.01f))) }
                 Canvas(Modifier.fillMaxWidth().height(height)) {
                     val w = size.width / points.size
                     val h = size.height
                     for (r in 0..rows) drawLine(gridColor, Offset(0f, h * r / rows), Offset(size.width, h * r / rows),
-                        .7.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                        .7.dp.toPx(), pathEffect = dashEffect)
                     val nodes = values.mapIndexed { i, n -> Offset((i + .5f) * w, h - h * n / limit) }
                     if (spend) {
                         val path = Path().apply {
@@ -99,106 +138,193 @@ internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: (
                         path.lineTo(nodes.last().x, h)
                         path.lineTo(nodes.first().x, h)
                         path.close()
-                        drawPath(path, Brush.verticalGradient(listOf(tone.copy(.3f), tone.copy(.01f))))
+                        drawPath(path, areaBrush)
                     }
                     nodes.forEachIndexed { i, p ->
-                        if (i == selected) drawLine(tone.copy(.45f), Offset(p.x, 0f), Offset(p.x, h), 1.dp.toPx())
+                        if (i == selected) drawLine(ruler, Offset(p.x, 0f), Offset(p.x, h), 1.dp.toPx(),
+                            pathEffect = dashEffect)
                         if (spend && (values[i] > 0 || i == selected)) {
                             drawCircle(tone, (if (i == selected) 5.dp else 3.dp).toPx(), p)
                         }
                     }
                 }
-                Row {
+                Row(Modifier.testTag("$name-plot").pointerInput(points) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        fun index(x: Float) = (x / size.width * points.size).toInt().coerceIn(points.indices)
+                        // 移动超过触摸阈值时让列表或分页接管，长按成立前不消费移动。
+                        val tap = withTimeoutOrNull(220L) {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val finger = event.changes.first()
+                                if (event.changes.size != 1 || finger.isConsumed ||
+                                    (finger.position - down.position).getDistance() > viewConfiguration.touchSlop
+                                ) return@withTimeoutOrNull false
+                                if (!finger.pressed) {
+                                    finger.consume()
+                                    break
+                                }
+                            }
+                            true
+                        }
+                        if (tap == true) toggle(index(down.position.x))
+                        if (tap != null) return@awaitEachGesture
+                        scanning = true
+                        selected = index(down.position.x)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val finger = event.changes.first()
+                                event.changes.forEach { it.consume() }
+                                if (!finger.pressed) break
+                                val next = index(finger.position.x)
+                                if (next != selected) {
+                                    selected = next
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        } finally {
+                            scanning = false
+                            selected = -1
+                        }
+                    }
+                }) {
                     val barWidth = minOf(spacing * .62f, 34.dp)
-                    val barShape = RoundedCornerShape(minOf(4.dp, barWidth / 3))
-                    val diameter = minOf(spacing, 22.dp)
+                    val radius = minOf(5.dp, barWidth / 2)
+                    val shape = RoundedCornerShape(topStart = radius, topEnd = radius)
                     points.forEachIndexed { i, p ->
-                        val interaction = remember { MutableInteractionSource() }
-                        val barHeight = height * (values[i] / limit)
                         Box(Modifier.weight(1f).height(height + 22.dp).testTag("$name-$i")
                             .clearAndSetSemantics {
                                 contentDescription = "${p.label}，${p.count} 场，人民币 ${p.cnySpend} 元"
-                                onClick { selected = if (selected == i) -1 else i; true }
-                            }.clickable(interaction, indication = null) { selected = if (selected == i) -1 else i },
-                            contentAlignment = Alignment.BottomCenter) {
+                                this.selected = i == selected
+                                onClick { toggle(i); true }
+                            }, contentAlignment = Alignment.BottomCenter) {
                             if (!spend && values[i] > 0) {
-                                Spacer(Modifier.padding(bottom = 22.dp).size(barWidth, barHeight).clip(barShape)
-                                    .background(tone.copy(if (selected == i || chosen == null) 1f else .36f))
-                                    .indication(interaction, ripple(bounded = false, color = if (distribution) Color.White else Color.Black)))
-                            } else {
-                                Spacer(Modifier.align(Alignment.TopCenter).offset(y = height - barHeight - diameter / 2)
-                                    .size(diameter).clip(CircleShape).indication(interaction, ripple(bounded = false, color = tone)))
+                                val targetAlpha = if (selected == i || chosen == null) 1f else .3f
+                                val alpha by animateFloatAsState(
+                                    targetValue = targetAlpha,
+                                    animationSpec = tween(durationMillis = if (scanning) 45 else 150)
+                                )
+                                val bottom = if (distribution) tone else accent.copy(.82f)
+                                val barBrush = remember(tone, bottom) { Brush.verticalGradient(listOf(tone, bottom)) }
+                                Spacer(Modifier.padding(bottom = 22.dp).size(barWidth, height * (values[i] / limit))
+                                    .graphicsLayer { this.alpha = alpha }.clip(shape)
+                                    .background(barBrush))
                             }
-                            if (i % stride == 0) Text((p.year ?: p.month).toString(), maxLines = 1,
+                            if (i in ticks) Text(p.year?.toString() ?: "${p.month}月",
+                                Modifier.wrapContentWidth(unbounded = true), maxLines = 1,
+                                softWrap = false, overflow = TextOverflow.Visible, fontFamily = mono,
                                 fontSize = 10.sp, color = if (i == selected) colors.accent else colors.muted)
                         }
                     }
                 }
             }
         }
-        if (spend) Text("花费趋势仅统计人民币票价", fontSize = 11.sp, color = colors.muted)
+        if (spend && foreign) Text("花费趋势仅统计人民币票价", fontSize = 11.sp, color = colors.muted)
     }
 }
 
-internal fun Slice.tone() = Color(colorHex or 0xff000000.toInt())
+internal fun LazyListScope.trends(
+    stats: Statistics, wide: Boolean, model: JournalModel, spend: Boolean, change: (Boolean) -> Unit,
+    year: (Int) -> Unit, calendar: (Int, Int?) -> Unit
+) {
+    val y = stats.selectedYear
+    val primary: @Composable () -> Unit = {
+        Chart(if (y == null) "年度观影节律" else "$y 年各月节律",
+            if (y == null) stats.yearlyTrend else stats.monthlyTrend,
+            spend, change, stats.spending.any { it.currency != "CNY" }) {
+            if (it.year != null) year(it.year) else calendar(requireNotNull(it.month), null)
+        }
+    }
+    val comparison = stats.comparison
+    if (y != null && comparison == null) item { Column { primary() } }
+    else pairSections(wide, primary) {
+        if (comparison != null) ComparisonCard(comparison)
+        else Chart("历年月份偏好", stats.monthlyTrend, false, null)
+    }
+    item { Column { Insights(stats, wide, model, year, calendar) } }
+}
 
 @Composable
-internal fun Formats(stats: Statistics) {
-    val parts = stats.formats
-    if (parts.isEmpty()) return
-    var index by rememberSaveable { mutableIntStateOf(-1) }
-    val selected = parts.getOrNull(index)
-    fun select(i: Int) { index = if (index == i) -1 else i }
-    StatCard(Modifier.testTag("formats")) {
-        Caption("制式分布")
-        Box(Modifier.align(Alignment.CenterHorizontally).size(198.dp).pointerInput(parts) {
-            detectTapGestures {
-                val offset = it - size.center.toOffset()
-                if (offset.getDistance() < size.width * .26f) index = -1 else {
-                    val fraction = ((atan2(offset.y, offset.x) / (2 * PI) + 1.25) % 1).toFloat()
-                    var n = 0f
-                    select(parts.indexOfFirst { p -> n += p.share; n >= fraction })
-                }
+internal fun MicroBar(ratio: Float, tint: Color, modifier: Modifier = Modifier) {
+    Box(modifier.clip(CircleShape).background(colors.ink.copy(.06f))) {
+        if (ratio > 0) Spacer(Modifier.fillMaxWidth(ratio.coerceAtLeast(.04f)).fillMaxHeight().background(tint, CircleShape))
+    }
+}
+
+@Composable
+private fun ComparisonCard(y: Comparison) {
+    StatHeading("同期对比 · 1–${y.maxMonth} 月")
+    StatCard(Modifier.testTag("yoy")) {
+        @Composable fun compare(title: String, current: Double, previous: Double, delta: Long, percent: Long?, money: Boolean) {
+            fun label(n: Double) = if (money) "¥${n.roundToLong()}" else "${n.roundToLong()} 场"
+            val peak = maxOf(current, previous, 1.0)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$title  ", color = colors.muted, fontSize = 12.sp)
+                Text(label(current), Modifier.weight(1f), fontFamily = mono, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Delta(delta, percent, if (money) "¥" else "")
             }
-        }, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize().padding(7.dp)) {
-                var start = -90f
-                val line = size.width * .18f
-                parts.forEachIndexed { i, part ->
-                    val sweep = part.share * 360f
-                    val gap = if (parts.size > 1) min(2.5f, sweep * .16f) else 0f
-                    val inset = line / 2
-                    drawArc(part.tone().copy(alpha = if (selected == null || index == i) 1f else .28f),
-                        start + gap / 2, sweep - gap, false, Offset(inset, inset), Size(size.width - line, size.height - line),
-                        style = Stroke(line * if (i == index) 1.14f else 1f))
-                    start += sweep
-                }
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(selected?.let { "${(it.share * 100).roundToInt()}%" } ?: stats.totalScreenings.toString(),
-                    fontFamily = serif, fontSize = 29.sp, color = colors.ink, maxLines = 1)
-                Text(selected?.category ?: "共 ${parts.size} 种制式", fontSize = 11.sp, color = colors.muted)
-            }
+            val tint = if (colors.dark) Color(0xff38bdf8) else Color(0xff0284c7)
+            MicroBar((current / peak).toFloat(), if (money) tint else colors.amber, Modifier.fillMaxWidth().height(8.dp))
+            MicroBar((previous / peak).toFloat(), colors.muted.copy(.45f), Modifier.fillMaxWidth().height(5.dp))
+            Text("${y.previousYear} 年同期 ${label(previous)}", color = colors.muted, fontSize = 11.sp)
         }
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val n = if (maxWidth < 282.dp * LocalDensity.current.fontScale) 1 else 2
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                parts.indices.chunked(n).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { i ->
-                            val part = parts[i]
-                            Row(Modifier.weight(1f).testTag("format-$i").clip(CircleShape)
-                                .background(if (i == index) part.tone().copy(alpha = .2f) else colors.ink.copy(alpha = .045f))
-                                .semantics { this.selected = i == index }.clickable { select(i) }.padding(9.dp),
-                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                Box(Modifier.size(9.dp).background(part.tone(), CircleShape))
-                                Text(part.category, Modifier.weight(1f), fontSize = 12.sp, color = colors.ink)
-                                Text("${part.count}", fontFamily = mono, fontSize = 11.sp)
-                                Text("${(part.share * 100).roundToInt()}%", fontSize = 10.sp, color = colors.muted)
-                            }
+        compare("观影场次", y.count.toDouble(), y.previousCount.toDouble(), y.countDelta.toLong(), y.countPercent?.toLong(), false)
+        if (y.previousCNYSpend > 0 || y.cnySpend > 0) {
+            HorizontalDivider(color = colors.line)
+            compare("人民币花费", y.cnySpend, y.previousCNYSpend, y.spendDelta, y.spendPercent, true)
+        }
+    }
+}
+
+@Composable
+private fun Insights(s: Statistics, wide: Boolean, model: JournalModel, year: (Int) -> Unit, calendar: (Int, Int?) -> Unit) {
+    StatHeading("观影速写")
+    val peak = s.yearlyTrend.maxWith(compareBy({ it.count }, { it.year }))
+    val busy = s.busiestDay
+    val favorite = s.weekdayCounts.indices.maxByOrNull { s.weekdayCounts[it] }
+    val days = s.uniqueViewingDays
+    val missing = "暂无完整日期"
+    val active = when {
+        days == 0 -> missing
+        s.selectedYear == null && s.yearlyTrend.size > 1 -> "横跨 ${s.yearlyTrend.size} 个观影年份"
+        else -> "观影日均 %.1f 场".format(s.datedCount.toDouble() / days)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        (0..3).chunked(if (wide) 4 else 2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                @Composable fun tile(index: Int, icon: String, title: String, value: Int?, unit: String, note: String, action: (() -> Unit)? = null) {
+                    val click = if (action == null) Modifier else Modifier.clip(RoundedCornerShape(colors.card)).clickable(onClick = action)
+                    StatCard(Modifier.weight(1f).testTag("insight-$index").then(click).semantics(mergeDescendants = true) {}, spacing = 5.dp) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            JournalImage("action_$icon", "", Modifier.size(14.dp), colors.accent)
+                            Text(title, Modifier.weight(1f), color = colors.muted, fontSize = 12.sp)
+                            if (action != null) Chevron(colors.accent, Modifier.size(10.dp))
                         }
-                        if (row.size < n) Spacer(Modifier.weight(1f))
+                        Row {
+                            Text(value?.toString() ?: "—", Modifier.alignByBaseline(), fontFamily = serif, fontSize = 28.sp)
+                            if (value != null) Text(" $unit", Modifier.alignByBaseline(), fontSize = 12.sp, color = colors.muted)
+                        }
+                        Text(note, fontSize = 11.sp, color = if (action == null) colors.muted else colors.accent)
                     }
+                }
+                for (i in row) when (i) {
+                    0 -> tile(i, "table", "观影活跃日", days.takeIf { it > 0 }, "天", active)
+                    1 -> when {
+                        s.selectedYear == null -> tile(i, "film", "最忙年份", peak.year, "年", "共观影 ${peak.count} 场") { year(peak.year!!) }
+                        busy != null -> tile(i, "ticket", "单日最高", busy.count, "场", "${busy.month}月${busy.day}日 · 看日历") {
+                            calendar(busy.month, busy.day)
+                        }
+                        else -> tile(i, "ticket", "单日最高", null, "", missing)
+                    }
+                    2 -> if (favorite != null && s.datedCount > 0) tile(i, "screen", "周末观影",
+                        (100.0 * s.weekendCount / s.datedCount).roundToInt(), "%",
+                        "最爱周${"日一二三四五六"[favorite]} · ${s.weekdayCounts[favorite]} 场")
+                    else tile(i, "screen", "周末观影", null, "", missing)
+                    3 -> if (s.uniqueRegions > 0) tile(i, "map", "观影地图", s.uniqueRegions, "城",
+                        "${s.uniqueCinemas} 家打卡影院") { model.venues(Page.Map) }
+                    else tile(i, "cinema", "打卡影院", s.uniqueCinemas, "家", "进入影院总览") { model.venues(Page.Cinemas) }
                 }
             }
         }

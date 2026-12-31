@@ -54,47 +54,83 @@ class ReviewTest {
     private fun text(label: String) {
         compose.waitUntil(6000) { compose.onAllNodesWithText(label, substring = true).fetchSemanticsNodes().isNotEmpty() }
     }
-    private fun scroll(tag: String) {
-        compose.onNode(hasTestTag("statsBody-0") or hasTestTag("statsBody-2026"))
-            .performScrollToNode(hasTestTag(tag))
-        node(tag).performScrollTo().performClick()
+    private fun scroll(page: Int, tag: String): SemanticsNodeInteraction {
+        node("statsBody-$page").performScrollToNode(hasTestTag(tag))
+        return node(tag).performScrollTo()
     }
     private fun key(code: Int) { test.sendKeyDownUpSync(code); compose.waitForIdle() }
 
     @Test fun currenciesTrendFormatAndRank() {
         launch()
         click("stats")
-        node("metric-0").assertTextContains("36")
-        node("metric-1").assertTextContains("30")
-        node("metric-2").assertTextContains("11")
-        node("metric-3").assertTextContains("8")
-        for (label in listOf("¥1700.50", "29 场有票价", "¥58.6", "JP¥4000", "HK$285", "NT$330")) text(label)
-        scroll("metricMode-1")
+        node("statsBody-0")
+        node("statsCount").assertTextEquals("36")
+        node("statsSummary").assertTextContains("30 部影片 · 11 家影院", substring = true)
+        scroll(0, "insight-3").assertTextContains("8")
+        scroll(0, "metricMode-1").performClick()
         text("花费趋势仅统计人民币票价")
-        scroll("trend-7")
+        scroll(0, "trend-7").performTouchInput { click() }
         node("trend-value").assertTextContains("2026 年 · 16 场 · ¥660")
-        scroll("format-0")
-        node("format-0").assertIsSelected()
-        scroll("rank-0")
+        click("trend-close")
+        compose.onNodeWithTag("trend-close").assertDoesNotExist()
+        scroll(0, "monthly-10").performClick()
+        node("monthly-value").assertTextContains("11 月", substring = true)
+        click("monthly-close")
+        click("statsTab-1")
+        scroll(1, "slice-0").performClick()
+        node("format-0").assertIsSelected().performClick()
+        node("results")
+        val group = model.state.value.visits!!
+        val films = model.state.value.shelf!!.library.items
+        assertEquals(films.filter { it.print.category == group.title }.map { it.id }, group.ids)
+        back()
+        scroll(1, "rank-0").performClick()
         node("cinemaRecords")
         text("万达影城（CBD店）")
         back()
-        node("statsBody-0")
-        scroll("monthly-10")
-        node("monthly-value").assertTextContains("11 月", substring = true)
+        click("statsTab-2")
+        node("spend-CNY")
+        for (label in listOf("¥1700.50", "29 场有票价", "¥58.6", "JP¥4000", "HK$285", "NT$330")) text(label)
+        compose.onNodeWithText("最低票价").performScrollTo().performClick()
+        node("details")
+        assertEquals("p11", model.state.value.detail?.current)
+        back()
+        compose.onNodeWithText("最高票价").performScrollTo().performClick()
+        node("details")
+        assertEquals("p28", model.state.value.detail?.current)
+    }
+
+    @Test fun chartScrubCapturesDragUntilRelease() {
+        launch()
+        click("stats")
+        val plot = node("trend-plot")
+        plot.performTouchInput { down(percentOffset(.56f, .5f)) }
+        compose.mainClock.advanceTimeBy(300)
+        text("2023 年 · 3 场")
+        plot.performTouchInput { moveTo(centerLeft) }
+        text("2019 年 · 2 场")
+        plot.performTouchInput { moveTo(centerRight) }
+        text("2026 年 · 16 场")
+        plot.performTouchInput { up() }
+        node("statsTab-0").assertIsSelected()
+        node("trend-value").assertTextContains("峰值", substring = true)
+        plot.performTouchInput { swipeUp() }
+        node("monthly-plot").assertIsDisplayed()
     }
 
     @Test fun yearSwipeRewatchAndCalendarScope() {
         launch()
         click("stats")
-        node("statsBody-0").performTouchInput { swipeLeft() }
-        node("stats-2026").assertIsSelected()
-        compose.onNode(hasTestTag("metric-0") and hasAnyAncestor(hasTestTag("statsBody-2026")))
-            .assertTextContains("16")
+        click("statsYear")
+        click("stats-2026")
+        scroll(0, "yoy")
+        node("statsCount").assertTextEquals("16")
         text("¥659.50")
-        text("↑8 (+100%)")
-        text("↑¥250 (+61%)")
-        scroll("rewatch-0")
+        text("↑8 · +100%")
+        text("↑¥250 · +61%")
+        scroll(0, "trend-plot").performTouchInput { swipeLeft() }
+        node("statsTab-1").assertIsSelected()
+        scroll(1, "rewatch-0").performClick()
         click("result-p02")
         node("pageNumber").assertTextEquals("1 / 2")
         node("details").performTouchInput { swipeLeft() }
@@ -102,15 +138,21 @@ class ReviewTest {
         back()
         node("results")
         back()
-        node("stats-2026").assertIsSelected()
-        scroll("day-7-1")
-        text("共观影 15 天")
+        node("statsYear").assertTextContains("2026 年", substring = true)
+        click("statsTab-0")
+        scroll(0, "trend-6").performClick()
+        click("trendOpen")
+        node("month-7").assertIsSelected()
+        scroll(2, "day-7-1").performClick()
+        text("共 15 个观影日")
         text("未观影")
-        scroll("day-12-22")
-        scroll("dayFilm-p02")
+        node("months").performScrollToIndex(11)
+        click("month-12")
+        scroll(2, "day-12-22").performClick()
+        scroll(2, "dayFilm-p02").performClick()
         node("pageNumber").assertTextEquals("1 / 1")
         back()
-        node("statsBody-2026")
+        node("statsBody-2")
         click("annual")
         text("2026 年度报告")
         click("pickYear")
