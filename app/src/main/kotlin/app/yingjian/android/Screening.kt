@@ -394,18 +394,30 @@ internal fun CoverStub(
 @Composable
 internal fun StubLayout(
     film: Film, area: DpRect, onHome: (() -> Unit)?, dark: Boolean,
-    onSwitchWall: (() -> Unit)?, onSwitchFlow: (() -> Unit)?, content: @Composable (Color) -> Unit
+    onSwitchWall: (() -> Unit)?, onSwitchFlow: (() -> Unit)?,
+    showYear: Boolean = false, content: @Composable (Color) -> Unit
 ) {
     val switch = onSwitchWall ?: onSwitchFlow
     val ink = if (dark) Color.White else colors.ink
+    val accent = if (dark) colors.amber else colors.accent
+    val year = film.viewingYear.toString().takeIf { showYear && !film.shortDate.startsWith(it) }
+    val gap = if (year != null) 4.dp else 5.dp
     Column(Modifier.absoluteOffset(area.left, area.top).size(area.width, area.height).padding(if (switch == null) 12.dp else 5.dp)
         .testTag("coverStub"), horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically)) {
+        verticalArrangement = Arrangement.spacedBy(gap, Alignment.CenterVertically)) {
         Column(Modifier.weight(1f, fill = false).clipToBounds(), horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(film.shortDate, color = if (dark) colors.amber else colors.accent, fontFamily = mono, fontWeight = FontWeight.Bold,
-                autoSize = TextAutoSize.StepBased(13.sp, 23.sp), maxLines = 1,
-                modifier = Modifier.clearAndSetSemantics { contentDescription = film.spokenDate })
+            verticalArrangement = Arrangement.spacedBy(gap)) {
+            Column(Modifier.clearAndSetSemantics { contentDescription = film.spokenDate },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                if (year != null) {
+                    Text(year, Modifier.testTag("stubYear"), color = accent.copy(.78f), fontFamily = mono,
+                        fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 13.sp,
+                        letterSpacing = 1.sp, maxLines = 1)
+                }
+                Text(film.shortDate, Modifier.testTag("stubDate"), color = accent, fontFamily = mono,
+                    fontWeight = FontWeight.Bold,
+                    autoSize = TextAutoSize.StepBased(13.sp, if (year != null) 20.sp else 23.sp), maxLines = 1)
+            }
             Canvas(Modifier.width(58.dp).height(5.dp)) {
                 drawLine(ink.copy(.38f), Offset(0f, center.y), Offset(size.width, center.y), 1.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))

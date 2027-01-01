@@ -383,6 +383,16 @@ class CoverFlowTest {
                 compose.onNodeWithText("影见 ↗", useUnmergedTree = true)
                     .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
                 assertFalse(layouts.single().hasVisualOverflow)
+                if (wall) {
+                    val yearLayouts = mutableListOf<TextLayoutResult>()
+                    node("stubYear").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(yearLayouts) }
+                    assertEquals(ticket.viewingYear.toString(), yearLayouts.single().layoutInput.text.text)
+                    assertFalse(yearLayouts.single().hasVisualOverflow)
+                    val dateLayouts = mutableListOf<TextLayoutResult>()
+                    node("stubDate").performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(dateLayouts) }
+                    assertEquals(ticket.shortDate, dateLayouts.single().layoutInput.text.text)
+                    assertFalse(dateLayouts.single().hasVisualOverflow)
+                }
             }
         }
     }

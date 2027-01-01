@@ -429,9 +429,9 @@ private fun BoxScope.WallTicket(
 
 @Composable
 internal fun CoverWallStub(film: Film, area: DpRect, onHome: () -> Unit, onSwitchFlow: () -> Unit) {
-    StubLayout(film, area, onHome, true, null, onSwitchFlow) { ink ->
+    StubLayout(film, area, onHome, true, null, onSwitchFlow, showYear = true) { ink ->
         Text(film.record.title, Modifier.testTag("wallTitle"), color = ink, fontFamily = serif,
-            fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+            fontSize = 15.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
             maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
