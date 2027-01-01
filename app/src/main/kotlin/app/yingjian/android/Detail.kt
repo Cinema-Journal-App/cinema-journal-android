@@ -19,6 +19,9 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -135,7 +138,7 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
     val landing by remember(drag) {
         derivedStateOf { drag != null && drag.progress > gestureTurn(drag.edge, drag.release) }
     }
-    val ticketGesture = gesture && canLand && source.endCornerPx == 0f && landing
+    val ticketGesture = gesture && canLand && source.ticket && landing
     // 翻页容器可能晚一帧重组。详情海报在图层中直接读取本帧由过渡层绘制的场次。
     val flyingId = rememberUpdatedState(if (fly || ticketGesture) currentId else null)
     val backdrop = rememberHazeState()
@@ -225,7 +228,7 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                 Box(Modifier.fillMaxSize().detailWholePageLayer {
                     if (!click || isClickExit || source == null) DetailFrame.Identity
                     else {
-                        val start = if (source.endCornerPx == 0f) ticketLift else 0f
+                        val start = if (source.ticket) ticketLift else 0f
                         // 首帧详情海报尚未完成测量，过渡海报还未挂载；纸面等到过渡海报就位且进度开始推进后再显现。
                         if (poster == null || elapsed <= start) DetailFrame.Identity.copy(alpha = 0f)
                         else detailEntryPaperFrame(
@@ -233,7 +236,7 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                             source.cornerPx, IntSize(size.width.toInt(), size.height.toInt())
                         )
                     }
-                }.background(colors.paper)) {
+                }.cinemaCanvas()) {
                     if (!contentGone) {
                         Box(Modifier.fillMaxSize().hazeSource(backdrop)) {
                             val scrolls = remember(pager, ids) { mutableStateMapOf<Int, ScrollState>() }
@@ -248,8 +251,24 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                                 val end = at(if (offset > 0) index + 1 else index - 1)
                                 return start + (end - start) * abs(offset)
                             }
-                            DetailBackdrop(page, ids, library, reduce, Modifier.graphicsLayer { alpha = backdropAlpha() })
-                            Box(Modifier.fillMaxWidth().height(560.dp)
+                            val cinema = colors.isCinema
+                            val sheet = if (cinema && !reduce) rememberGraphicsLayer() else null
+                            if (cinema && !leaving) {
+                                val haptic = LocalHapticFeedback.current
+                                LaunchedEffect(pager, ids) {
+                                    snapshotFlow { pager.settledPage }.drop(1).collect {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            }
+                            val background = if (sheet == null) Modifier else Modifier.drawWithContent {
+                                sheet.record { this@drawWithContent.drawContent() }
+                                drawLayer(sheet)
+                            }
+                            DetailBackdrop(page, ids, library, reduce, background.graphicsLayer {
+                                alpha = backdropAlpha() * if (cinema) 1f - .75f * shade(threshold * 2) else 1f
+                            })
+                            if (!cinema) Box(Modifier.fillMaxWidth().height(560.dp)
                                 .graphicsLayer { alpha = .75f * shade(threshold * 2) }.background(paper))
                             HorizontalPager(pager, key = { ids[it] }, modifier = Modifier.fillMaxSize().testTag("details")) { i ->
                                 val film = library.byId.getValue(ids[i])
@@ -259,6 +278,7 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                                     onDispose { scrolls.remove(i) }
                                 }
                                 DetailPage(film, flyingId, model, ui.photoRevision, confirmDelete, pull, scroll,
+                                    modifier = if (sheet == null) Modifier else Modifier.binderFlip(pager, i, sheet, paper),
                                     infoAlpha = { infoAlpha() },
                                     onPosterBounds = { rect ->
                                         if (motion.gesture == null && !leaving) {
@@ -268,17 +288,29 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                             }
                             Box(Modifier.fillMaxWidth().height(topInset + 74.dp)
                                 .graphicsLayer { alpha = shade(threshold) }
-                                .background(Brush.verticalGradient(0f to paper, .52f to paper.copy(.95f), 1f to paper.copy(0f))))
+                                .background(Brush.verticalGradient(0f to paper, .52f to paper.copy(if (cinema) .86f else .95f), 1f to paper.copy(0f))))
                         }
                     }
                 }
                 if (contentGone) return@CompositionLocalProvider
+                val play = { model.play(start = selected.id) }
+                val share = { model.share(ShareTarget(record = selected.id)) }
+                val edit = { model.edit(selected) }
                 DetailActions(position = page + 1, total = ids.size, infoAlpha = ::infoAlpha, modifier = Modifier.windowInsetsPadding(
                     WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
-                    onBack = model::back,
-                    onScreen = { model.play(start = selected.id) },
-                    onShare = { model.share(ShareTarget(record = selected.id)) },
-                    onEdit = { model.edit(selected) })
+                    onBack = model::back, onScreen = play, onShare = share, onEdit = edit)
+                if (colors.isCinema) {
+                    Row(Modifier.align(Alignment.BottomCenter)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                        .padding(bottom = 16.dp).graphicsLayer {
+                            alpha = infoAlpha()
+                            translationY = (1f - alpha) * 12.dp.toPx()
+                        }, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        RigoDiscButton("从当前场次放映", play, Modifier.testTag("playCurrent")) { BarSymbol.Play.Draw(tint = it, relief = false) }
+                        RigoDiscButton("分享票根", share, Modifier.testTag("share")) { BarSymbol.Share.Draw(tint = it, relief = false) }
+                        RigoDiscButton("编辑记录", edit, Modifier.testTag("edit")) { BarSymbol.Edit.Draw(tint = it, relief = false) }
+                    }
+                }
             }
         }
         if (fly || ticketGesture) {
@@ -377,7 +409,18 @@ private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduc
     }
     val paper = colors.paper
     val shade = if (colors.dark) .7f else .5f
-    Box(modifier.fillMaxWidth().height(560.dp).clipToBounds().background(paper).testTag("detailBackdrop")) {
+    val cinema = colors.isCinema
+    val field = if (cinema) Modifier.fillMaxHeight().graphicsLayer {
+        compositingStrategy = CompositingStrategy.Offscreen
+    }.drawWithCache {
+        val mask = Brush.verticalGradient(0f to Color.Black, .3f to Color.Black.copy(.74f),
+            .62f to Color.Black.copy(.16f), .86f to Color.Transparent)
+        onDrawWithContent {
+            drawContent()
+            drawRect(mask, blendMode = BlendMode.DstIn)
+        }
+    } else Modifier.height(560.dp).clipToBounds().background(paper)
+    Box(modifier.fillMaxWidth().then(field).testTag("detailBackdrop")) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = shade }) {
             for (index in layers) key(ids[index]) {
                 val item = library.byId.getValue(ids[index])
@@ -388,7 +431,7 @@ private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduc
                 }
             }
         }
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+        if (!cinema) Box(Modifier.matchParentSize().background(Brush.verticalGradient(
             0f to paper.copy(alpha = 0f), .55f to paper.copy(alpha = .3f), 1f to paper)))
     }
 }
@@ -396,13 +439,13 @@ private fun DetailBackdrop(page: Int, ids: List<String>, library: Library, reduc
 @Composable
 private fun DetailPage(
     film: Film, flyingId: State<String?>, model: JournalModel, revision: Int, remove: (Film) -> Unit,
-    pull: DetailPullState, scroll: ScrollState, infoAlpha: () -> Float, onPosterBounds: (Rect) -> Unit
+    pull: DetailPullState, scroll: ScrollState, modifier: Modifier, infoAlpha: () -> Float, onPosterBounds: (Rect) -> Unit
 ) {
     val posterAction = Modifier.testTag("detailPoster")
         .clickable(interactionSource = null, indication = ripple(color = Color.White), onClickLabel = "更换海报") {
             model.pickPoster(film.record.title)
         }
-    BoxWithConstraints(Modifier.fillMaxSize().nestedScroll(pull.connection(scroll))) {
+    BoxWithConstraints(modifier.fillMaxSize().nestedScroll(pull.connection(scroll))) {
         val safe = WindowInsets.safeDrawing.asPaddingValues()
         val direction = LocalLayoutDirection.current
         val available = maxWidth - safe.calculateLeftPadding(direction) - safe.calculateRightPadding(direction)
@@ -413,7 +456,7 @@ private fun DetailPage(
             .graphicsLayer { alpha = if (flyingId.value == film.id) 0f else 1f }
         Column(Modifier.fillMaxSize()
             .verticalScroll(scroll).safeDrawingPadding().padding(horizontal = if (wide) 32.dp else if (narrow) 10.dp else 20.dp)
-            .padding(top = 72.dp, bottom = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            .padding(top = 72.dp, bottom = 38.dp + if (colors.isCinema) 84.dp else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             if (wide) {
                 Row(Modifier.widthIn(max = 1000.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(48.dp,Alignment.CenterHorizontally)) {
                     Poster(film, poster, radius = 15.dp, shadow = 23.dp, size = 500, surface = posterAction)
@@ -444,10 +487,10 @@ private fun TicketInfo(film: Film, model: JournalModel, revision: Int, remove: (
     Spacer(Modifier.height(if (narrow) 14.dp else 26.dp))
     TicketStub(film)
     ArchivedTicketRow(model.photos, film.id, revision)
-    Spacer(Modifier.height(18.dp))
+    Spacer(Modifier.height(if (colors.isCinema) 12.dp else 18.dp))
     FilmSection(film, model)
     Spacer(Modifier.height(24.dp))
-    TextButton({ remove(film) }, Modifier.testTag("delete")) {
+    JournalTextButton({ remove(film) }, Modifier.testTag("delete")) {
         Icon(Icons.Default.Delete, null, Modifier.size(18.dp), MaterialTheme.colorScheme.error)
         Spacer(Modifier.width(6.dp))
         Text("删除这条记录",color = MaterialTheme.colorScheme.error)

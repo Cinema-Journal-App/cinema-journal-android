@@ -47,7 +47,7 @@ private fun Spending(s: Statistics, options: Options, model: JournalModel) {
     StatCard(spacing = 12.dp) {
         if (s.spending.isEmpty()) Text("暂未记录票价", color = colors.muted)
         s.spending.forEachIndexed { i, item ->
-            if (i > 0) HorizontalDivider(color = colors.line)
+            if (i > 0) EmbossedDivider(color = colors.line)
             Row(Modifier.fillMaxWidth().testTag("spend-${item.currency}"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(item.label(options), fontFamily = serif, fontSize = if (i == 0) 32.sp else 22.sp)
@@ -62,7 +62,7 @@ private fun Spending(s: Statistics, options: Options, model: JournalModel) {
         }
         val spread = s.priceSpread
         if (spread != null && (s.spending.firstOrNull()?.count ?: 0) >= 2) {
-            HorizontalDivider(color = colors.line)
+            EmbossedDivider(color = colors.line)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 @Composable fun price(label: String, value: Double, title: String, id: String?, high: Boolean = false) {
                     val click = if (id == null) Modifier else Modifier.clip(rowShape).clickable { model.openResult(id, listOf(id)) }
@@ -75,9 +75,9 @@ private fun Spending(s: Statistics, options: Options, model: JournalModel) {
                     }
                 }
                 price("最低票价", spread.min, spread.minTitle, spread.minRecordID)
-                VerticalDivider(Modifier.height(34.dp), color = colors.line)
+                EmbossedDivider(Modifier.height(34.dp), vertical = true)
                 price("中位数", spread.median, "单场中位", null)
-                VerticalDivider(Modifier.height(34.dp), color = colors.line)
+                EmbossedDivider(Modifier.height(34.dp), vertical = true)
                 price("最高票价", spread.max, spread.maxTitle, spread.maxRecordID, true)
             }
         }
@@ -90,8 +90,9 @@ private fun YearlyLedger(years: List<Trend>, select: (Int) -> Unit) {
     val peak = years.maxOf { it.count }
     StatCard(spacing = 0.dp) {
         years.asReversed().forEachIndexed { index, point ->
-            if (index > 0) HorizontalDivider(color = colors.line)
-            Row(Modifier.fillMaxWidth().clip(rowShape).clickable { select(point.year!!) }.padding(vertical = 10.dp),
+            if (index > 0) EmbossedDivider(color = colors.line)
+            Row(Modifier.fillMaxWidth().clip(rowShape).clickable { select(point.year!!) }
+                .padding(horizontal = if (colors.isCinema) 4.dp else 0.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(point.year.toString(), fontFamily = serif, fontSize = 22.sp)
                 MicroBar(point.count.toFloat() / peak, colors.amber, Modifier.weight(1f).height(6.dp))
@@ -129,14 +130,14 @@ private fun MonthCalendar(year: Int, s: Statistics, library: Library, model: Jou
                 val m = index + 1
                 val active = month == m
                 val hasFilms = s.monthlyTrend[index].count > 0
-                Column(Modifier.width(48.dp).testTag("month-$m").clip(rowShape)
-                    .background(if (active) colors.amber else colors.ink.copy(.05f))
+                Column(Modifier.width(48.dp).testTag("month-$m").then(if (colors.isCinema) Modifier.cinemaKey(active, rowShape)
+                    else Modifier.clip(rowShape).background(if (active) colors.amber else colors.ink.copy(.05f)))
                     .semantics { selected = active }.clickable { select(s.calendarDate(m)) }.padding(vertical = 7.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("${m}月", fontSize = 13.sp, color = if (active) Color.Black else if (hasFilms) colors.ink else colors.muted)
+                    Text("${m}月", fontSize = 13.sp, color = if (active && colors.isCinema) Color.White else if (active) Color.Black else if (hasFilms) colors.ink else colors.muted)
                     Box(Modifier.size(4.dp).background(when {
                         !hasFilms -> Color.Transparent
-                        active -> Color.Black.copy(.65f)
+                        active -> if (colors.isCinema) Color.White else Color.Black.copy(.65f)
                         else -> colors.amber
                     }, CircleShape))
                 }
@@ -148,7 +149,7 @@ private fun MonthCalendar(year: Int, s: Statistics, library: Library, model: Jou
             }
         }
         val single = colors.amber.copy(.3f)
-        val shape = RoundedCornerShape(9.dp)
+        val shape = if (colors.isCinema) rowShape else RoundedCornerShape(9.dp)
         Column {
             for (week in 0 until (offset + days + 6) / 7) Row {
                 for (column in 0..6) {
@@ -198,7 +199,8 @@ private fun MonthCalendar(year: Int, s: Statistics, library: Library, model: Jou
 
 @Composable
 private fun DayTickets(month: Int, day: Int, ids: List<String>, library: Library, model: JournalModel) {
-    Column(Modifier.fillMaxWidth().background(colors.paper.copy(.7f), rowShape).padding(10.dp),
+    Column(Modifier.fillMaxWidth().then(if (colors.isCinema) Modifier.recessedWell(rowShape)
+        else Modifier.background(colors.paper.copy(.7f), rowShape)).padding(if (colors.isCinema) 12.dp else 10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row {
             Text("$month 月 $day 日", Modifier.weight(1f), fontSize = 12.sp, color = colors.accent)
@@ -207,7 +209,7 @@ private fun DayTickets(month: Int, day: Int, ids: List<String>, library: Library
         ids.forEach { id ->
             val film = library.byId[id] ?: return@forEach
             Row(Modifier.fillMaxWidth().testTag("dayFilm-$id").clip(rowShape)
-                .clickable { model.openResult(id, ids) }.padding(vertical = 4.dp),
+                .clickable { model.openResult(id, ids) }.padding(vertical = if (colors.isCinema) 6.dp else 4.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Poster(film, Modifier.size(30.dp, 45.dp), 5.dp, 2.dp, 154)
                 Column(Modifier.weight(1f)) {
@@ -228,7 +230,8 @@ private fun FootprintLinks(library: Library, model: JournalModel, year: Int, sha
     StatHeading("足迹与回顾")
     StatCard(spacing = 0.dp) {
         @Composable fun link(icon: String, tint: Color, title: String, note: String, open: () -> Unit) {
-            Row(Modifier.fillMaxWidth().clip(rowShape).clickable(onClick = open).padding(vertical = 12.dp),
+            Row(Modifier.fillMaxWidth().clip(rowShape).clickable(onClick = open)
+                .padding(if (colors.isCinema) PaddingValues(4.dp, 10.dp) else PaddingValues(vertical = 12.dp)),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 JournalImage("action_$icon", "", Modifier.background(tint.copy(.14f), rowShape).padding(8.dp).size(18.dp), tint)
                 Column(Modifier.weight(1f)) {
@@ -240,10 +243,10 @@ private fun FootprintLinks(library: Library, model: JournalModel, year: Int, sha
         }
         link("map", if (colors.dark) Color(0xff34d399) else Color(0xff059669), "观影地图",
             "已点亮 ${library.regionCount} 座城市 · 查看城市与影院标点") { model.venues(Page.Map) }
-        HorizontalDivider(Modifier.padding(start = 46.dp), color = colors.line)
+        EmbossedDivider(Modifier.padding(start = if (colors.isCinema) 50.dp else 46.dp), color = colors.line)
         link("cinema", if (colors.dark) Color(0xff38bdf8) else Color(0xff0284c7), "影院总览",
             "全部 ${library.cinemaCount} 家影院与院线分布") { model.venues(Page.Cinemas) }
-        HorizontalDivider(Modifier.padding(start = 46.dp), color = colors.line)
+        EmbossedDivider(Modifier.padding(start = if (colors.isCinema) 50.dp else 46.dp), color = colors.line)
         link("share", colors.accent, "生成 $year 年度报告", "导出观影长图与分享卡片", share)
     }
 }

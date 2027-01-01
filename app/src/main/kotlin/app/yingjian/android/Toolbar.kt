@@ -14,6 +14,9 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -28,6 +31,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.Role
@@ -70,8 +74,15 @@ internal enum class BarSymbol(outline: String, solid: String = "", weight: Float
     private val stroke = Stroke(weight, cap = StrokeCap.Round, join = StrokeJoin.Round)
 
     @Composable
-    fun Draw(modifier: Modifier = Modifier, tint: Color = colors.ink) {
+    fun Draw(modifier: Modifier = Modifier, tint: Color = colors.ink, relief: Boolean = colors.isCinema && colors.dark) {
         Canvas(modifier.size(24.dp)) {
+            if (relief) translate(top = -1f) {
+                val shade = Color(0x59000000)
+                scale(size.minDimension / 24f, pivot = Offset.Zero) {
+                    line?.let { drawPath(it, shade, style = stroke) }
+                    fill?.let { drawPath(it, shade) }
+                }
+            }
             scale(size.minDimension / 24f, pivot = Offset.Zero) {
                 line?.let { drawPath(it, tint, style = stroke) }
                 fill?.let { drawPath(it, tint) }
@@ -86,7 +97,7 @@ internal data class BarTitle(val text: String = "", val wordmark: Boolean = fals
     @Composable
     fun Draw() {
         if (wordmark) Wordmark(compact = true)
-        else if (text.isNotEmpty()) Text(text, color = colors.ink, fontWeight = FontWeight.SemiBold,
+        else if (text.isNotEmpty()) Text(text, style = barTextStyle, color = if (colors.isCinema) colors.cinema.chromeBar.content else colors.ink, fontWeight = FontWeight.SemiBold,
             fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -96,6 +107,7 @@ internal data class BarTitle(val text: String = "", val wordmark: Boolean = fals
 internal class BarSlot(val page: Page) {
     var content by mutableStateOf<(@Composable () -> Unit)?>(null)
     var title by mutableStateOf(BarTitle())
+    var onBarTap: (() -> Unit)? = null
     var inPage by mutableStateOf(false)
         private set
 
@@ -110,7 +122,10 @@ internal class BarSlot(val page: Page) {
 }
 internal val LocalBarSlot = compositionLocalOf<BarSlot?> { null }
 private val LocalBarInput = compositionLocalOf<Modifier> { Modifier }
-internal val barHeight = 60.dp
+internal val barHeight @Composable get() = if (colors.isCinema) 56.dp else 60.dp
+internal val barTextStyle @Composable get() = if (colors.isCinema && colors.dark) LocalTextStyle.current.copy(
+    shadow = androidx.compose.ui.graphics.Shadow(Color(0x59000000), Offset(0f, -1f), 0f)
+) else LocalTextStyle.current
 
 @Composable
 internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalModel) {
@@ -121,7 +136,12 @@ internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalMod
     val slot = bars.getValue(owner)
     if (slot.inPage) return
     val draw = slot.content ?: return
-    Box(Modifier.fillMaxWidth().windowInsetsPadding(
+    val chrome = if (owner == Page.Home || owner == Page.Detail) Modifier else Modifier.cinemaChromeBar()
+    // 子按钮先处理按下事件，顶栏只接收未被消费的触摸。
+    val input = if (colors.isCinema && owner != Page.Detail) Modifier.pointerInput(slot) {
+        detectTapGestures { slot.onBarTap?.invoke() }
+    } else Modifier
+    Box(Modifier.fillMaxWidth().then(chrome).then(input).windowInsetsPadding(
         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     )) {
         // 只过渡居中文字。按钮和热区立即切到当前页面，地图和详情有自己的浮动控件。
@@ -135,7 +155,6 @@ internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalMod
             }
         }
         key(owner) {
-            // 只拦截失去焦点的页面按钮，按钮之间仍可起手滚动和下拉刷新。
             CompositionLocalProvider(LocalBarInput provides Modifier.pageInput(owner, model)) {
                 draw()
             }
@@ -145,7 +164,8 @@ internal fun WindowBar(active: Page, bars: Map<Page, BarSlot>, model: JournalMod
 
 @Composable
 internal fun JournalBar(
-    modifier: Modifier = Modifier, title: String = "", wordmark: Boolean = false, content: @Composable BoxScope.() -> Unit
+    modifier: Modifier = Modifier, title: String = "", wordmark: Boolean = false,
+    onBarTap: (() -> Unit)? = null, content: @Composable BoxScope.() -> Unit
 ) {
     val slot = LocalBarSlot.current
     val inPage = slot == null || slot.inPage
@@ -154,7 +174,12 @@ internal fun JournalBar(
     val source = if (!inPage || slot?.page == Page.Home || slot?.page == Page.Detail) LocalContentBackdrop.current else null
     val draw: @Composable () -> Unit = {
         CompositionLocalProvider(LocalContentBackdrop provides source) {
-            Box(modifier.fillMaxWidth().height(barHeight).padding(horizontal = 14.dp)) {
+            val chrome = if (slot == null || inPage && slot.page != Page.Home && slot.page != Page.Map && slot.page != Page.Detail) Modifier.cinemaChromeBar() else Modifier
+            val input = if (colors.isCinema && inPage && slot?.page != Page.Home) {
+                Modifier.pointerInput(Unit) { detectTapGestures { } }
+            } else Modifier
+            Box(modifier.fillMaxWidth().height(barHeight).then(chrome).then(input)
+                .padding(horizontal = if (colors.isCinema) 6.dp else 14.dp)) {
                 if (inPage && !heading.empty) {
                     Box(Modifier.align(Alignment.Center).padding(horizontal = 68.dp)) { heading.Draw() }
                 }
@@ -164,17 +189,31 @@ internal fun JournalBar(
     }
     if (slot != null) {
         val latest by rememberUpdatedState(draw)
-        SideEffect { slot.title = heading }
+        SideEffect {
+            slot.title = heading
+            slot.onBarTap = onBarTap
+        }
         DisposableEffect(slot) {
             val controls: @Composable () -> Unit = { latest() }
             slot.content = controls
-            onDispose { if (slot.content === controls) slot.content = null }
+            onDispose {
+                if (slot.content === controls) {
+                    slot.content = null
+                    slot.onBarTap = null
+                }
+            }
         }
     }
     if (inPage) draw() else Spacer(Modifier.fillMaxWidth().height(barHeight))
 }
 
-internal fun Modifier.barSurface(kind: FrostKind): Modifier {
+@Composable
+internal fun Modifier.barSurface(kind: FrostKind, pressed: Boolean = false): Modifier {
+    if (colors.isCinema) {
+        if (kind == FrostKind.DarkStage) return frostedSurface(kind, rowShape, pressed = pressed)
+        if (!pressed) return this
+        return background(colors.cinema.chromePressed, rowShape)
+    }
     val layer = if (kind == FrostKind.HeaderControl)
         dropShadow(CircleShape, Shadow(5.dp, Color.Black.copy(.14f), offset = DpOffset(0.dp, 1.dp)))
     else shadow(4.dp, CircleShape, clip = false)
@@ -184,16 +223,17 @@ internal fun Modifier.barSurface(kind: FrostKind): Modifier {
 @Composable
 private fun Modifier.barClick(
     onClick: () -> Unit, enabled: Boolean = true, longLabel: String? = null, onLongClick: (() -> Unit)? = null,
-    tint: Color = colors.ink
+    interaction: MutableInteractionSource, tint: Color = colors.ink
 ): Modifier {
-    val interaction = remember { MutableInteractionSource() }
     val down = interaction.collectIsPressedAsState()
     val focused = interaction.collectIsFocusedAsState()
+    val cinema = colors.isCinema
     val ink = tint.copy(.10f)
+    val radius = colors.controlRadius
     return then(LocalBarInput.current).drawWithContent {
         drawContent()
-        if (down.value || focused.value) inset(2.dp.toPx()) {
-            drawRoundRect(ink, cornerRadius = CornerRadius(size.height / 2))
+        if ((!cinema && down.value) || focused.value) inset(2.dp.toPx()) {
+            drawRoundRect(ink, cornerRadius = CornerRadius(if (cinema) radius.toPx() else size.height / 2))
         }
     }.combinedClickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button,
         onLongClickLabel = longLabel, onLongClick = onLongClick, onClick = onClick)
@@ -213,24 +253,36 @@ internal fun BarGroup(modifier: Modifier = Modifier, kind: FrostKind = FrostKind
 internal fun BarButton(
     symbol: BarSymbol, label: String, onClick: () -> Unit, modifier: Modifier = Modifier,
     grouped: Boolean = false, kind: FrostKind = FrostKind.Toolbar,
-    tint: Color = if (kind == FrostKind.DarkStage) Color.White else colors.ink,
+    tint: Color = if (kind == FrostKind.DarkStage) Color.White else if (colors.isCinema) colors.cinema.chromeIcon else colors.ink,
     longLabel: String? = null, onLongClick: (() -> Unit)? = null, badge: Boolean = false
 ) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed = colors.isCinema && interaction.collectIsPressedAsState().value
     Box(modifier.size(48.dp).semantics { contentDescription = label }
-        .barClick(onClick, longLabel = longLabel, onLongClick = onLongClick, tint = tint),
+        .barClick(onClick, longLabel = longLabel, onLongClick = onLongClick, interaction = interaction, tint = tint),
         contentAlignment = Alignment.Center) {
-        if (!grouped) Spacer(Modifier.size(44.dp).barSurface(kind))
-        symbol.Draw(tint = tint)
+        if (!grouped || pressed) Spacer(Modifier.size(44.dp).barSurface(kind, pressed))
+        symbol.Draw(if (pressed) Modifier.offset(y = 1.dp) else Modifier, tint)
         if (badge) Box(Modifier.offset(11.dp, (-10).dp).size(6.dp).background(colors.accent, CircleShape))
     }
 }
 
 @Composable
-fun BarAction(label: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(modifier.height(48.dp).widthIn(min = 64.dp).barClick(onClick, enabled), contentAlignment = Alignment.Center) {
-        Spacer(Modifier.matchParentSize().padding(2.dp).barSurface(FrostKind.Toolbar))
-        Text(label, Modifier.padding(horizontal = 16.dp), maxLines = 1,
-            color = if (enabled) colors.accent else colors.muted.copy(alpha = .55f),
-            fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp, fontWeight = FontWeight.SemiBold)
+fun BarAction(
+    label: String, modifier: Modifier = Modifier, enabled: Boolean = true, primary: Boolean = true, onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed = colors.isCinema && interaction.collectIsPressedAsState().value
+    Box(modifier.height(48.dp).widthIn(min = 64.dp).barClick(onClick, enabled, interaction = interaction), contentAlignment = Alignment.Center) {
+        val accent = colors.isCinema && enabled && primary
+        val face = Modifier.matchParentSize().padding(2.dp)
+        Spacer(if (colors.isCinema) face.padding(vertical = 3.dp).tactileSurface(
+            if (accent) colors.cinema.accentControl else colors.cinema.control, rowShape, pressed)
+            else face.barSurface(FrostKind.Toolbar, pressed))
+        Text(label, Modifier.then(if (pressed) Modifier.offset(y = 1.dp) else Modifier).padding(horizontal = 16.dp), maxLines = 1,
+            style = if (accent) barTextStyle.copy(shadow = accentTextShadow) else barTextStyle, color = if (colors.isCinema) {
+                if (accent) Color.White else if (enabled) colors.cinema.control.content else colors.muted
+            } else if (enabled) colors.accent else colors.muted.copy(alpha = .55f),
+            fontSize = 16.sp, lineHeight = 21.sp, letterSpacing = 0.sp, fontWeight = if (accent) FontWeight.Bold else FontWeight.SemiBold)
     }
 }

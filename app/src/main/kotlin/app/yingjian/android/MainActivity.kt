@@ -15,6 +15,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -168,16 +182,79 @@ class MainActivity : JournalActivity() {
             }
             val projecting = ui.screening != null
             val outside = onFlipCover()
-            JournalSystemBars(window, dark || projecting, projecting || outside)
-            JournalTheme(dark) {
-                Box(Modifier.fillMaxSize().background(if (projecting) androidx.compose.ui.graphics.Color.Black else colors.paper)) {
-                    CompositionLocalProvider(LocalFilms provides model.catalog, LocalReducedMotion provides (reduced || reading)) {
+            CompositionLocalProvider(LocalFilms provides model.catalog, LocalReducedMotion provides (reduced || reading)) {
+                ThemeTransitionHost(transitionKey = ui.themeStyle to dark) {
+                    JournalSystemBars(window, colors.dark || projecting, projecting || outside)
+                    Box(Modifier.fillMaxSize().background(if (projecting) Color.Black else colors.paper)) {
                         if (ui.shelf == null) Launch(ui, model) else {
                             Journal(ui, model, reduced || reading, reading)
                             if (outside) CoverJournalTools(ui, model, ::openCover)
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeTransitionHost(transitionKey: Pair<ThemeStyle, Boolean>, content: @Composable () -> Unit) {
+    val reduced = LocalReducedMotion.current
+    val layer = rememberGraphicsLayer()
+    var displayed by remember { mutableStateOf(transitionKey) }
+    var snapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+    val progress = remember { Animatable(0f) }
+
+    // 子 RenderNode 会随重组更新，先把旧主题展平，再让同一棵导航树换色。
+    LaunchedEffect(transitionKey, reduced) {
+        if (reduced || displayed == transitionKey || layer.size.width == 0 || layer.size.height == 0) {
+            displayed = transitionKey
+            snapshot = null
+            return@LaunchedEffect
+        }
+        val old = try {
+            layer.toImageBitmap()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            null
+        }
+        progress.snapTo(0f)
+        displayed = transitionKey
+        snapshot = old
+        if (old != null) progress.animateTo(1f, tween(420, easing = LinearEasing))
+        snapshot = null
+    }
+    // 连续切换时，下一次从屏幕上尚未揭完的合成画面开始。
+    val capture = if (reduced) Modifier else Modifier.drawWithContent {
+        layer.record { this@drawWithContent.drawContent() }
+        drawLayer(layer)
+    }
+    val (style, dark) = if (reduced) transitionKey else displayed
+    Box(Modifier.fillMaxSize().then(capture)) {
+        JournalTheme(dark, style, content)
+        if (!reduced) snapshot?.let { image ->
+            val aperture = remember { Path() }
+            val density = LocalDensity.current
+            val glow = remember(density) {
+                with(density) { listOf(10.dp, 6.dp, 3.dp, 1.5.dp).map { Stroke(it.toPx()) } }
+            }
+            Canvas(Modifier.matchParentSize().graphicsLayer()) {
+                if (image.width != size.width.toInt() || image.height != size.height.toInt()) return@Canvas
+                val elapsed = progress.value
+                val t = FastOutSlowInEasing.transform(elapsed)
+                val origin = Offset(size.width * .5f, size.height * .28f)
+                val radius = ((Offset(size.width, size.height) - origin).getDistance() + glow.first().width) * t
+                val alpha = FastOutSlowInEasing.transform(((1f - elapsed) * 4f).coerceIn(0f, 1f))
+                aperture.rewind()
+                aperture.addOval(Rect(origin, radius))
+                clipPath(aperture, ClipOp.Difference) { drawImage(image, alpha = alpha) }
+                val light = Color(0xffff8429)
+                val strength = alpha * (t * 12f).coerceAtMost(1f)
+                drawCircle(light, radius, origin, alpha = strength * .035f, style = glow[0])
+                drawCircle(light, radius, origin, alpha = strength * .065f, style = glow[1])
+                drawCircle(light, radius, origin, alpha = strength * .12f, style = glow[2])
+                drawCircle(Color.White, radius, origin, alpha = strength * .42f, style = glow[3])
             }
         }
     }
@@ -192,8 +269,8 @@ private fun CoverJournalTools(ui: JournalState, model: JournalModel, openCover: 
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
                 Text("影见", fontWeight = FontWeight.Black, fontSize = 24.sp, color = colors.ink)
-                FilledTonalButton(openCover, Modifier.testTag("returnCover")) { Text("票夹") }
-                TextButton({ model.edit() }, Modifier.testTag("addCover")) { Text("＋ 新增") }
+                JournalButton(openCover, Modifier.testTag("returnCover"), secondary = true) { Text("票夹") }
+                JournalTextButton({ model.edit() }, Modifier.testTag("addCover")) { Text("＋ 新增") }
             }
             Page.Detail -> ui.shelf?.library?.byId?.get(ui.detail?.current)?.let { CoverStub(it, area, null, dark = colors.dark) }
             else -> Unit
@@ -203,6 +280,7 @@ private fun CoverJournalTools(ui: JournalState, model: JournalModel, openCover: 
 
 @Composable
 private fun Launch(ui: JournalState, model: JournalModel) {
+    if (colors.isCinema) Spacer(Modifier.fillMaxWidth().height(topInset + barHeight).cinemaChromeBar())
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterVertically)) {
         if (ui.error == null) {
@@ -210,7 +288,7 @@ private fun Launch(ui: JournalState, model: JournalModel) {
         } else {
             Text("暂时无法读取片库", color = colors.ink, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             Text(ui.error, color = colors.muted)
-            Button(model::load, Modifier.testTag("retry")) { Text("重新读取") }
+            JournalButton(model::load, Modifier.testTag("retry")) { Text("重新读取") }
         }
     }
 }
@@ -369,7 +447,7 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
                                     contentAlignment = Alignment.Center) {
                                     Box(Modifier.sizeIn(maxWidth = if (sideBySide) 1200.dp else 580.dp,
                                         maxHeight = if (sideBySide || page == Page.Share) 880.dp else 680.dp)
-                                        .fillMaxSize().slideDownOnBack(back).clip(RoundedCornerShape(30.dp)).testTag("formSheet")) { body() }
+                                        .fillMaxSize().slideDownOnBack(back).clip(colors.cardShape(30.dp)).testTag("formSheet")) { body() }
                                 }
                             } else {
                                 val stage = page == Page.Screening
@@ -384,6 +462,9 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
                                         val sides = WindowInsetsSides.Horizontal + WindowInsetsSides.Top
                                         Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) {
                                             body()
+                                        }
+                                        if (preview && colors.isCinema) {
+                                            Spacer(Modifier.fillMaxWidth().height(topInset).background(colors.cinema.chromeBar.top))
                                         }
                                     }
                                 }
@@ -416,16 +497,16 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
         BackHandler(enabled = ui.busy && ui.screens.size > 1) {}
         if (ui.undo != null && ui.sharing == null && ui.screening == null && ui.editing == null && ui.detail == null && ui.panel == null && ui.posterFor == null) {
             Surface(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(16.dp).widthIn(max = 560.dp),
-                color = colors.ink, contentColor = colors.paper, shape = RoundedCornerShape(18.dp),
+                color = colors.ink, contentColor = colors.paper, shape = colors.cardShape(18.dp),
                 shadowElevation = 5.dp) {
                 Row(Modifier.padding(start = 18.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Text("已删除《${ui.undo.record.title}》", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                    TextButton(model::undo, Modifier.testTag("undo"), enabled = !ui.busy) {
+                    JournalTextButton(model::undo, Modifier.testTag("undo"), enabled = !ui.busy) {
                         Text("撤销", color = if (colors.dark) colors.accent else colors.amber, fontWeight = FontWeight.Bold)
                     }
-                    IconButton(model::dismissUndo) { Icon(Icons.Default.Close, "关闭") }
+                    IconButton(model::dismissUndo, shape = iconButtonShape) { Icon(Icons.Default.Close, "关闭") }
                 }
             }
         }
@@ -433,13 +514,13 @@ private fun Journal(ui: JournalState, model: JournalModel, reduced: Boolean, rea
     removing?.let { film ->
         JournalAlert(onDismissRequest = { removing = null }, title = { Text("删除这条记录？") },
             text = { Text("将从片库删除《${film.record.title}》在 ${film.record.date} 的观影记录。") },
-            confirmButton = { TextButton({ removing = null; model.delete(film.id) }, Modifier.testTag("confirmDelete")) {
+            confirmButton = { JournalTextButton({ removing = null; model.delete(film.id) }, Modifier.testTag("confirmDelete")) {
                 Text("删除", color = MaterialTheme.colorScheme.error)
             } },
-            dismissButton = { TextButton({ removing = null }) { Text("取消") } })
+            dismissButton = { JournalTextButton({ removing = null }) { Text("取消") } })
     }
     ui.error?.let { message ->
         JournalAlert(onDismissRequest = model::clearError, title = { Text("操作未完成") },
-            text = { Text(message) }, confirmButton = { TextButton(model::clearError) { Text("返回") } })
+            text = { Text(message) }, confirmButton = { JournalTextButton(model::clearError) { Text("返回") } })
     }
 }

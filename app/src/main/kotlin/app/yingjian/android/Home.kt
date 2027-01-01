@@ -52,16 +52,23 @@ private fun Masthead(library: Library, wide: Boolean, model: JournalModel) {
 
 @Composable
 private fun Counts(library: Library, modifier: Modifier, model: JournalModel) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val cinema = colors.isCinema
+    val panel = if (cinema) modifier.journalCard(RoundedCornerShape(colors.card)) else modifier
+    Row(panel, horizontalArrangement = Arrangement.spacedBy(if (cinema) 0.dp else 8.dp)) {
         for ((count,label) in listOf(library.items.size to "部电影", library.cinemaCount to "家影院", library.regionCount to "座城市")) {
+            if (colors.isCinema && label != "部电影") {
+                EmbossedDivider(Modifier.height(36.dp).align(Alignment.CenterVertically), vertical = true)
+            }
             val action = when (label) {
                 "部电影" -> Modifier.testTag("titles").labelClick(onClickLabel = "片名纠错", onClick = model::titles)
                 "家影院" -> Modifier.testTag("cinemas").labelClick(onClickLabel = "影院总览") { model.venues(Page.Cinemas) }
                 else -> Modifier.testTag("cities").labelClick(onClickLabel = "观影地图") { model.venues(Page.Map) }
             }
-            Column(Modifier.weight(1f).then(action).semantics(mergeDescendants = true) { contentDescription = "$count$label" }) {
-                Text(count.toString(), color = colors.ink, autoSize = TextAutoSize.StepBased(18.sp, 30.sp),
-                    maxLines = 1, lineHeight = 35.sp, fontFamily = serif)
+            Column(Modifier.weight(1f).then(action).semantics(mergeDescendants = true) { contentDescription = "$count$label" }
+                .then(if (cinema) Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 12.dp) else Modifier),
+                horizontalAlignment = if (cinema) Alignment.CenterHorizontally else Alignment.Start) {
+                Text(count.toString(), color = colors.ink, autoSize = TextAutoSize.StepBased(18.sp, if (cinema) 25.sp else 30.sp),
+                    maxLines = 1, lineHeight = if (cinema) 29.sp else 35.sp, fontFamily = if (cinema) FontFamily.Default else serif)
                 Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(label, color = colors.muted, fontSize = 11.sp, lineHeight = 15.sp)
@@ -90,7 +97,7 @@ private fun SyncAction(status: SyncStatus, model: JournalModel) {
         if (!status.configured || status.error != null || status.running) model.panel(Page.Sync)
         else model.syncNow()
     }, pulse.testTag("homeSync"), grouped = true,
-        tint = if (status.error != null) colors.accent else colors.ink,
+        tint = if (colors.isCinema) colors.cinema.chromeIcon else if (status.error != null) colors.accent else colors.ink,
         longLabel = "查看同步状态和设置", onLongClick = { model.panel(Page.Sync) },
         badge = status.pending || status.error != null)
 }
@@ -106,22 +113,8 @@ private fun AppearancePicker(current: Appearance, choose: (Appearance) -> Unit) 
         }
         return
     }
-    Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 4.dp)
-        .selectableGroup().background(colors.ink.copy(.09f), CircleShape).padding(3.dp)) {
-        for (theme in Appearance.entries) {
-            val selected = theme == current
-            val select = { choose(theme) }
-            Box(Modifier.weight(if (theme == Appearance.System) 1.45f else 1f)
-                .heightIn(min = 42.dp).clip(CircleShape)
-                .background(if (selected) colors.surface else Color.Transparent)
-                .menuOption(select).selectable(selected, role = Role.RadioButton, onClick = select),
-                contentAlignment = Alignment.Center) {
-                Text(theme.caption, fontSize = 13.sp, maxLines = 1,
-                    color = if (selected) colors.accent else colors.ink,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-            }
-        }
-    }
+    MenuSegmentedPicker(Appearance.entries, current, { it.caption }, choose,
+        weight = { if (it == Appearance.System) 1.45f else 1f })
 }
 
 private enum class HomeSubmenu { Years, Columns }
@@ -130,7 +123,7 @@ private enum class HomeSubmenu { Years, Columns }
 private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Unit) {
     JournalMenuItem({ Text(if (grid.wide) "宽屏海报列数" else "窄屏海报列数") }, back,
         leadingIcon = { BarSymbol.Back.Draw(Modifier.size(20.dp).semantics { contentDescription = "返回" }) })
-    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+    EmbossedDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
     val choices = if (grid.wide) 3..8 else 2..4
     for (count in listOf(0) + choices) {
         val selected = grid.preferred == count
@@ -151,13 +144,19 @@ private fun ColumnPicker(grid: RecordGrid, back: () -> Unit, choose: (Int) -> Un
 @Composable
 private fun TopControls(
     model: JournalModel, state: State<JournalState>, grid: RecordGrid,
-    showTitle: Boolean, surface: FrostKind, jumpTo: (Int) -> Unit
+    showTitle: Boolean, surface: FrostKind, onBarTap: () -> Unit, jumpTo: (Int) -> Unit
 ) {
     val context = LocalContext.current
-    JournalBar(wordmark = showTitle) {
+    JournalBar(wordmark = !colors.isCinema && showTitle, onBarTap = onBarTap) {
         val ui = state.value
         val library = ui.shelf?.library ?: return@JournalBar
         val filled = library.items.isNotEmpty()
+        if (colors.isCinema) {
+            Box(Modifier.align(Alignment.CenterStart).padding(start = if (filled) 50.dp else 10.dp,
+                end = if (filled) 144.dp else 96.dp)) {
+                Wordmark(compact = true)
+            }
+        }
         if (filled) {
             BarButton(BarSymbol.Stats, "观影统计", model::stats, Modifier.align(Alignment.CenterStart).testTag("stats"),
                 kind = surface)
@@ -213,7 +212,7 @@ private fun TopControls(
                         Modifier.testTag("jumpYear"), opensSubmenu = true,
                         leadingIcon = { BarSymbol.Calendar.Draw(Modifier.size(20.dp)) },
                         trailingIcon = { Chevron(colors.muted, Modifier.size(10.dp)) })
-                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                    EmbossedDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
                     JournalMenuItem(text = { Text("放映全部") }, modifier = Modifier.testTag("playAll"),
                         leadingIcon = { BarSymbol.Play.Draw(Modifier.size(20.dp)) },
                         onClick = { close(); model.play() })
@@ -229,13 +228,14 @@ private fun TopControls(
                         })
                     JournalMenuItem(text = { Text("观影统计") }, leadingIcon = { BarSymbol.Stats.Draw(Modifier.size(20.dp)) },
                         onClick = { close(); model.stats() })
-                    HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                    EmbossedDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
                 }
                 JournalMenuItem(text = { Text("设置") }, modifier = Modifier.testTag("settings"),
                     leadingIcon = { Icon(Icons.Default.Settings, null, Modifier.size(21.dp), tint = colors.ink) },
                     onClick = { close(); model.panel(Page.Settings) })
+                ThemeStylePicker(ui.themeStyle) { close(); model.changeThemeStyle(it) }
                 AppearancePicker(ui.appearance) { close(); model.changeTheme(it) }
-                HorizontalDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
+                EmbossedDivider(Modifier.padding(horizontal = 13.dp, vertical = 4.dp), color = colors.line)
                 JournalMenuItem(text = { Text("新增记录") }, leadingIcon = { Icon(Icons.Default.Add, null, Modifier.size(21.dp), tint = colors.ink) },
                     onClick = { close(); model.edit() })
             }
@@ -278,8 +278,8 @@ private fun AddRecordButton(onClick: () -> Unit, shortcuts: () -> Unit) {
 }
 
 @Composable
-private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 28.dp),
+private fun EmptyLibrary(model: JournalModel, configured: Boolean, scroll: ScrollState) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
         val muted = colors.muted
         Canvas(Modifier.size(55.dp)) {
@@ -297,8 +297,8 @@ private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
         Spacer(Modifier.height(7.dp))
         Text("记下第一场电影，或设置同步，取回其他设备上的记录", textAlign = TextAlign.Center, fontSize = 14.sp, color = colors.muted)
         Spacer(Modifier.height(18.dp))
-        Button({ model.edit() }, Modifier.testTag("add")) { Text("新增记录", fontSize = 16.sp) }
-        TextButton({ model.panel(Page.Sync) }, Modifier.testTag("emptySync")) {
+        JournalButton({ model.edit() }, Modifier.testTag("add")) { Text("新增记录", fontSize = 16.sp) }
+        JournalTextButton({ model.panel(Page.Sync) }, Modifier.testTag("emptySync")) {
             Text(if (configured) "同步设置" else "设置同步", color = colors.accent)
         }
         Spacer(Modifier.height(68.dp))
@@ -308,8 +308,12 @@ private fun EmptyLibrary(model: JournalModel, configured: Boolean) {
 @Composable
 private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, model: JournalModel, feed: HomeFeed, jump: (Int) -> Unit) {
     val months = remember(feed, section.year) { feed.marks.filter { it.year == section.year } }
-    Column(Modifier.padding(horizontal = if (narrow) 10.dp else if (wide) 24.dp else 20.dp)
-        .padding(top = if (narrow) 10.dp else 31.dp, bottom = if (narrow) 8.dp else 16.dp)) {
+    val cinema = colors.isCinema
+    val margin = if (narrow) 10.dp else if (cinema) 16.dp else if (wide) 24.dp else 20.dp
+    val sectionBar = if (cinema) Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = 22.dp, bottom = 10.dp)
+    else Modifier.padding(horizontal = margin)
+        .padding(top = if (narrow) 10.dp else 31.dp, bottom = if (narrow) 8.dp else 16.dp)
+    Column(sectionBar) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             JournalMenu(Modifier.heightIn(max = 410.dp), enabled = months.isNotEmpty(), anchor = { open ->
                 Row(Modifier.testTag("months-${section.year}")
@@ -317,7 +321,8 @@ private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, mode
                     .semantics { heading(); contentDescription = "${section.year}年，跳转月份" },
                     verticalAlignment = Alignment.CenterVertically) {
                     val yearSize = with(LocalDensity.current) { if (narrow) 30.dp.toSp() else 52.dp.toSp().value.coerceAtMost(47f).sp }
-                    Text(section.year.toString(), fontFamily = serif, fontSize = yearSize, color = colors.ink, maxLines = 1)
+                    Text(section.year.toString(), fontFamily = if (cinema) FontFamily.Default else serif,
+                        fontWeight = if (cinema) FontWeight.Bold else null, fontSize = if (cinema) 26.sp else yearSize, color = colors.ink, maxLines = 1)
                     if (months.isNotEmpty()) Icon(Icons.Default.ArrowDropDown, null, Modifier.size(16.dp), colors.muted)
                 }
             }) { close ->
@@ -328,22 +333,27 @@ private fun YearHeading(section: YearBlock, wide: Boolean, narrow: Boolean, mode
                 }
             }
             Row(Modifier.testTag("play-${section.year}")
-                .pillClick(PaddingValues(start = 4.dp, end = 8.dp, top = if (narrow) 6.dp else 15.dp, bottom = 5.dp)) {
+                .pillClick(PaddingValues(start = 4.dp, end = 8.dp, top = if (cinema || narrow) 6.dp else 15.dp, bottom = 5.dp)) {
                     model.play(year = section.year)
                 }.clearAndSetSemantics { contentDescription = "放映 ${section.year} 年" }
-                .border(1.dp, colors.accent.copy(alpha = .45f), CircleShape)
+                .then(if (cinema) Modifier.tactileSurface(colors.cinema.control.copy(border = colors.accent), rowShape, elevation = 0.dp)
+                    else Modifier.border(1.dp, colors.accent.copy(alpha = .45f), CircleShape))
                 .padding(start = 6.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.PlayArrow, null, Modifier.size(15.dp), tint = colors.accent)
                 Text("放映", fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.SemiBold, color = colors.accent)
             }
-            Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+            if (cinema) {
+                val summary = listOf("${section.count} 部", section.spendLabel).filter { it.isNotEmpty() }
+                Text(summary.joinToString(" · "), Modifier.weight(1f), fontFamily = mono, color = colors.ink,
+                    textAlign = TextAlign.End, maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 12.sp))
+            } else Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text("${section.count} 部", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.ink)
                 if (section.spendLabel.isNotEmpty()) Text(section.spendLabel, fontFamily = mono, color = colors.muted,
                     maxLines = 1, autoSize = TextAutoSize.StepBased(8.sp, 11.sp))
             }
         }
-        HorizontalDivider(Modifier.padding(top = 8.dp),color = colors.line)
+        EmbossedDivider(Modifier.padding(top = 8.dp), color = colors.line)
     }
 }
 
@@ -410,13 +420,14 @@ fun Home(
             }
         }
         val header = topInset + barHeight
+        val emptyScroll = if (library.items.isEmpty()) rememberScrollState() else null
         val backdrop = rememberHazeState()
         CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
             // 取样层覆盖整个窗口，横屏挖孔只影响内容和按钮的布局。
-            Box(Modifier.fillMaxSize().hazeSource(backdrop).background(colors.paper).windowInsetsPadding(sides)) {
-                if (library.items.isEmpty()) {
+            Box(Modifier.fillMaxSize().hazeSource(backdrop).cinemaCanvas().windowInsetsPadding(sides)) {
+                if (emptyScroll != null) {
                     Box(Modifier.fillMaxSize().padding(top = header, bottom = bottomInset)) {
-                        EmptyLibrary(model, sync.configured)
+                        EmptyLibrary(model, sync.configured, emptyScroll)
                     }
                 } else {
                     val refresh = rememberPullToRefreshState()
@@ -425,10 +436,11 @@ fun Home(
                         key(tickets) {
                             LazyColumn(Modifier.fillMaxSize().testTag("feed"), state = list, contentPadding = PaddingValues(top = header, bottom = (if (narrow) 26.dp else 112.dp) + bottomInset)) {
                                 item("masthead") {
-                                    if (narrow) Counts(library, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), model)
+                                    if (colors.isCinema) Counts(library, Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = 14.dp), model)
+                                    else if (narrow) Counts(library, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), model)
                                     else Masthead(library, inlineTotals, model)
                                 }
-                                item("hero") { Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model, narrow) } }
+                                item("hero") { Box(Modifier.padding(top = if (colors.isCinema) 12.dp else 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model, narrow) } }
                                 items(feed.rows, key = { it.key }, contentType = { it.films.isEmpty() }) { row ->
                                     if (row.films.isEmpty()) {
                                         YearHeading(row.year, wide, narrow, model, feed) { index ->
@@ -436,7 +448,7 @@ fun Home(
                                         }
                                     } else {
                                         val first = row.films.first().id == library.items[row.year.start].id
-                                        Row(Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = if (first) 0.dp else if (narrow) 12.dp else if (tickets) 18.dp else 22.dp),
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = margin).padding(top = if (first) 0.dp else if (narrow) 12.dp else if (colors.isCinema) 14.dp else if (tickets) 18.dp else 22.dp),
                                             horizontalArrangement = Arrangement.spacedBy(grid.gap)) {
                                             row.films.forEach { film ->
                                                 val tile = Modifier.weight(1f).testTag("film-${film.id}")
@@ -462,7 +474,16 @@ fun Home(
             val paper = colors.paper
             val wordmarkFits = width >= 352.dp + 112.dp * fontScale
             val frosted = wide || wordmarkFits
-            if (frosted) {
+            val returnToTop: () -> Unit = {
+                scope.launch {
+                    if (emptyScroll != null) {
+                        if (reducedMotion) emptyScroll.scrollTo(0) else emptyScroll.animateScrollTo(0)
+                    } else if (reducedMotion) list.scrollToItem(0) else list.animateScrollToItem(0)
+                }
+            }
+            if (colors.isCinema) Spacer(Modifier.fillMaxWidth().height(header).cinemaChromeBar()
+                .clickable(remember { MutableInteractionSource() }, indication = null, onClickLabel = "回到顶部", onClick = returnToTop))
+            else if (frosted) {
                 val fade = 28.dp
                 Spacer(Modifier.fillMaxWidth().height(header + fade).graphicsLayer {
                     alpha = if (list.firstVisibleItemIndex > 0) 1f
@@ -475,14 +496,16 @@ fun Home(
             }
             Box(Modifier.fillMaxWidth().windowInsetsPadding(sides).padding(top = topInset)) {
                 TopControls(model, latest, grid, showTitle && wordmarkFits,
-                    if (frosted) FrostKind.HeaderControl else FrostKind.Toolbar) { year ->
+                    if (frosted) FrostKind.HeaderControl else FrostKind.Toolbar, returnToTop) { year ->
                     scope.launch { list.scrollToItem(feed.headers[year] ?: 0) }
                 }
             }
             if (library.items.isNotEmpty() && !narrow) Box(Modifier.fillMaxSize().windowInsetsPadding(sides)) {
                 Timeline(feed, list, Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(190.dp).padding(top = header + 12.dp, bottom = bottomInset + 100.dp, end = 4.dp))
                 val addEnd = if (tickets && count > 1) margin else 20.dp
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = addEnd, bottom = bottomInset + 16.dp)) {
+                if (colors.isCinema) key(ui.screens.last() == Page.Home) {
+                    RadialFab(addEnd, bottomInset + 16.dp) { model.edit(action = it) }
+                } else Box(Modifier.align(Alignment.BottomEnd).padding(end = addEnd, bottom = bottomInset + 16.dp)) {
                     JournalMenu(anchor = { open -> AddRecordButton({ model.edit() }, open) }) { close ->
                         JournalMenuItem(text = { Text("从相册识票") }, modifier = Modifier.testTag("quickAlbum"),
                             leadingIcon = { JournalImage("action_album", "", Modifier.size(20.dp), colors.accent) },
@@ -502,17 +525,58 @@ fun Home(
         JournalAlert(onDismissRequest = { actions = null }, title = { Text(film.record.title) },
             text = { Column {
                 Text(film.fullDate)
-                TextButton({ actions = null; model.play(film.viewingYear, film.id) }, Modifier.testTag("playFrom")) {
+                JournalTextButton({ actions = null; model.play(film.viewingYear, film.id) }, Modifier.testTag("playFrom")) {
                     Icon(Icons.Default.PlayArrow, null)
                     Text("从这场开始放映 ${film.viewingYear} 年")
                 }
             } }, confirmButton = {
-                TextButton({ actions = null; model.edit(film) }) { Text("编辑") }
+                JournalTextButton({ actions = null; model.edit(film) }) { Text("编辑") }
             }, dismissButton = {
                 Row {
-                    TextButton({ actions = null }) { Text("取消") }
-                    TextButton({ actions = null; confirmDelete(film) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                    JournalTextButton({ actions = null }) { Text("取消") }
+                    JournalTextButton({ actions = null; confirmDelete(film) }) { Text("删除", color = MaterialTheme.colorScheme.error) }
                 }
             })
     }
+}
+
+@Composable
+private fun <T> MenuSegmentedPicker(
+    options: List<T>, current: T, caption: (T) -> String, choose: (T) -> Unit,
+    weight: (T) -> Float = { 1f }, tag: ((T) -> String)? = null
+) {
+    val cinema = colors.isCinema
+    val track = if (cinema) Modifier.height(42.dp).recessedWell(rowShape)
+        else Modifier.background(colors.ink.copy(.09f), CircleShape)
+    val thumb = segmentThumbShape
+    Row(Modifier.fillMaxWidth().padding(7.dp, 4.dp).selectableGroup().then(track).padding(3.dp)) {
+        for (option in options) {
+            val active = option == current
+            val select = { choose(option) }
+            val item = Modifier.weight(weight(option))
+            val face = when {
+                cinema && active -> item.fillMaxHeight().tactileSurface(colors.cinema.control, thumb, elevation = 1.5.dp)
+                cinema -> item.fillMaxHeight().clip(thumb)
+                else -> item.heightIn(min = if (tag == null) 42.dp else 40.dp).clip(CircleShape)
+                    .then(if (active) Modifier.background(colors.surface, CircleShape) else Modifier)
+            }
+            Row(face.then(if (tag == null) Modifier else Modifier.testTag(tag(option))).menuOption(select)
+                .selectable(active, role = Role.RadioButton, onClick = select),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(caption(option), color = if (active) colors.accent else colors.ink, fontSize = 13.sp,
+                    maxLines = if (tag == null) 1 else Int.MAX_VALUE,
+                    fontWeight = if (!active) FontWeight.Normal else if (tag != null) FontWeight.Bold else FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemeStylePicker(current: ThemeStyle, choose: (ThemeStyle) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    MenuSegmentedPicker(ThemeStyle.entries, current, { it.caption }, {
+        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+        choose(it)
+    }, tag = { "quickStyle-${it.key}" })
 }

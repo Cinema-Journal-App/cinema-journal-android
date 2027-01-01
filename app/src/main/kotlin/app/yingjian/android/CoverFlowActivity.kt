@@ -51,6 +51,7 @@ internal fun JournalActivity.onFlipCover(): Boolean {
 
 class CoverFlowActivity : JournalActivity() {
     private val prefs by lazy { getSharedPreferences("journal", MODE_PRIVATE) }
+    private var style by mutableStateOf(ThemeStyle.Paper)
     private var reel by mutableStateOf<Screening?>(null)
     private var mode by mutableStateOf(CoverMode.Flow)
     private var wallFocusId: String? = null
@@ -74,7 +75,7 @@ class CoverFlowActivity : JournalActivity() {
         setContent {
             val current = reel
             JournalSystemBars(window, dark = true, projecting = true)
-            JournalTheme(true) {
+            JournalTheme(true, style) {
                 BackHandler { finish() }
                 CompositionLocalProvider(LocalFilms provides FilmCatalog.shared(application.cacheDir),
                     LocalReducedMotion provides (reduced || reading)) {
@@ -113,9 +114,9 @@ class CoverFlowActivity : JournalActivity() {
                             else {
                                 Text(if (failed) "暂时无法读取片库" else "票夹还是空的\n在影见里添加一场观影记录吧",
                                     Modifier.testTag("coverMessage"), color = Color.White, textAlign = TextAlign.Center)
-                                TextButton(::openHome, Modifier.testTag("coverHome")) { Text("打开影见") }
-                                if (failed) TextButton(::load) { Text("重新读取") }
-                                TextButton(::finish) { Text("关闭") }
+                                JournalTextButton(::openHome, Modifier.testTag("coverHome")) { Text("打开影见") }
+                                if (failed) JournalTextButton(::load) { Text("重新读取") }
+                                JournalTextButton(::finish) { Text("关闭") }
                             }
                         }
                     }
@@ -126,6 +127,7 @@ class CoverFlowActivity : JournalActivity() {
 
     override fun onStart() {
         super.onStart()
+        style = ThemeStyle.parse(prefs.getString("themeStyle", ""))
         load()
     }
 

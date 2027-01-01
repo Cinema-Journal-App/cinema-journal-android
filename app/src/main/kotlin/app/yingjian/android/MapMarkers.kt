@@ -3,7 +3,6 @@ package app.yingjian.android
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
@@ -110,10 +109,10 @@ private fun citySizes(pins: List<MapPin>): Map<String, Size> {
 
 @Composable
 private fun CityLabel(pin: MapPin) {
-    Row(Modifier.fillMaxSize().padding(3.dp).shadow(4.dp, CircleShape)
-        .background(colors.surface, CircleShape).padding(start = 4.dp, end = 10.dp),
+    Row(Modifier.fillMaxSize().padding(3.dp).shadow(4.dp, chipShape)
+        .background(colors.surface, chipShape).padding(start = 4.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Box(Modifier.defaultMinSize(minWidth = 28.dp, minHeight = 28.dp).background(hex("#9A440B"), CircleShape)
+        Box(Modifier.defaultMinSize(minWidth = 28.dp, minHeight = 28.dp).background(if (colors.isCinema) colors.accent else hex("#9A440B"), chipShape)
             .padding(horizontal = 5.dp), contentAlignment = Alignment.Center) {
             Text(pin.count.toString(), color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, letterSpacing = 0.sp,
                 maxLines = 1, fontWeight = FontWeight.Bold)
@@ -184,7 +183,7 @@ internal fun MapMarkers(pins: List<MapPin>, selected: String?, area: Rect, size:
             if (pin.key in sizes && !group) CityLabel(pin)
             else Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
                 if (cinema != null && !group) {
-                    val shape = RoundedCornerShape(12.dp)
+                    val shape = if (colors.isCinema) rowShape else RoundedCornerShape(12.dp)
                     Box(Modifier.size(if (active) 44.dp else 38.dp).shadow(4.dp, shape)
                         .background(Color.White, shape)
                         .border(if (active) 3.dp else 1.dp, if (active) accent else Color.Black.copy(.12f), shape),
@@ -192,9 +191,9 @@ internal fun MapMarkers(pins: List<MapPin>, selected: String?, area: Rect, size:
                         VenueMark(cinema, if (active) 34.dp else 30.dp)
                     }
                 } else {
-                    Box(Modifier.size(40.dp).shadow(4.dp, CircleShape)
-                        .background(if (group) hex("#354E48") else hex("#9A440B"), CircleShape)
-                        .border(2.dp, Color.White, CircleShape).padding(6.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(40.dp).shadow(4.dp, chipShape)
+                        .background(if (group) hex("#354E48") else if (colors.isCinema) colors.accent else hex("#9A440B"), chipShape)
+                        .border(2.dp, Color.White, chipShape).padding(6.dp), contentAlignment = Alignment.Center) {
                         if (pin.count == 0) Icon(Icons.Default.LocationOn, null, tint = Color.White)
                         else Text("${marker.members.size}${if (cinema != null) "家" else "城"}",
                             color = Color.White, fontWeight = FontWeight.Bold, letterSpacing = 0.sp,

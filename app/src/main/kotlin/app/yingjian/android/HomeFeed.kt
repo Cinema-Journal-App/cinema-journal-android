@@ -126,7 +126,7 @@ fun Timeline(feed: HomeFeed, list: LazyListState, modifier: Modifier) {
             }
             Text("${current.year} 年 ${current.month} 月",
                 Modifier.align(Alignment.TopEnd).offset { IntOffset((-60).dp.roundToPx(), (distance * (dragging ?: 0f)).roundToInt()) }
-                    .frostedSurface(FrostKind.PaperTint, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 7.dp),
+                    .frostedSurface(FrostKind.PaperTint, rowShape).padding(horizontal = 12.dp, vertical = 7.dp),
                 fontSize = 13.sp, color = colors.ink)
         }
         val isDragging = dragging != null
@@ -135,7 +135,7 @@ fun Timeline(feed: HomeFeed, list: LazyListState, modifier: Modifier) {
                 IntOffset(0, (distance * position).roundToInt())
             }
             .size(56.dp, 32.dp)
-            .frostedSurface(FrostKind.PaperTint, CircleShape, dragging = isDragging).testTag("timeline")
+            .frostedSurface(FrostKind.PaperTint, if (colors.isCinema) rowShape else CircleShape, dragging = isDragging).testTag("timeline")
             .pointerInput(feed, distance) {
                 detectVerticalDragGestures(onDragStart = {
                     dragging = if (!list.canScrollForward) 1f else

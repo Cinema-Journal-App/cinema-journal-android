@@ -6,7 +6,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -69,11 +74,11 @@ private fun Panel(
     title: String, ui: JournalState, model: JournalModel, canSave: Boolean = true, save: (() -> Unit)? = null,
     feedback: @Composable ColumnScope.() -> Unit = {}, body: @Composable ColumnScope.() -> Unit
 ) {
-    Column(Modifier.fillMaxSize().background(colors.paper), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().cinemaCanvas(), horizontalAlignment = Alignment.CenterHorizontally) {
         JournalBar(title = title) {
             if (save != null) BarButton(BarSymbol.Back, "返回", model::back, Modifier.align(Alignment.CenterStart))
             BarAction(if (save == null) "完成" else "保存", Modifier.align(Alignment.CenterEnd).testTag("panelDone"),
-                canSave && !ui.busy, save ?: model::back)
+                canSave && !ui.busy, onClick = save ?: model::back)
         }
         if (ui.busy) LinearProgressIndicator(Modifier.widthIn(max = 700.dp).fillMaxWidth().height(2.dp))
         feedback()
@@ -84,21 +89,25 @@ private fun Panel(
 
 @Composable
 private fun Group(name: String = "", foot: String = "", body: @Composable ColumnScope.() -> Unit) {
-    if (name.isNotEmpty()) Text(name, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp),
+    if (name.isNotEmpty()) Text(name, Modifier
+        .padding(if (colors.isCinema) PaddingValues(start = 18.dp, top = 18.dp, bottom = 8.dp) else PaddingValues(start = 20.dp, top = 16.dp, bottom = 8.dp)),
         color = colors.muted, fontWeight = FontWeight.Medium, fontSize = 15.sp)
     else Spacer(Modifier.height(18.dp))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface), content = body)
+    Column(Modifier.fillMaxWidth().journalCard(colors.cardShape(24.dp)), content = body)
     if (foot.isNotEmpty()) Note(foot)
 }
 
 @Composable
 private fun Note(message: String, error: Boolean = false, tag: String = "note") {
-    Text(message, Modifier.padding(start = 20.dp, end = 17.dp, top = 7.dp).testTag(tag),
+    Text(message, Modifier
+        .padding(if (colors.isCinema) cinemaNotePadding else PaddingValues(start = 20.dp, end = 17.dp, top = 7.dp)).testTag(tag),
         color = if (error) MaterialTheme.colorScheme.error else colors.muted, fontSize = 12.sp, lineHeight = 17.sp)
 }
 
 @Composable
-private fun Line() = HorizontalDivider(Modifier.padding(start = 20.dp), thickness = .7.dp, color = colors.line)
+private fun Line() = EmbossedDivider(
+    if (colors.isCinema) Modifier.padding(horizontal = 16.dp) else Modifier.padding(start = 20.dp),
+    thickness = .7.dp, color = colors.line)
 
 @Composable
 private fun Item(label: String, tag: String, detail: String = "", icon: ImageVector? = null,
@@ -106,7 +115,8 @@ private fun Item(label: String, tag: String, detail: String = "", icon: ImageVec
     val tint = if (!enabled) colors.muted.copy(alpha = .55f) else if (icon == null && action.isEmpty()) colors.ink else colors.accent
     Row(Modifier.fillMaxWidth().then(if (onTap != null) Modifier.clip(rowShape).clickable(enabled = enabled, onClick = onTap) else Modifier)
         .testTag(tag).heightIn(min = 51.dp)
-        .padding(start = 20.dp, end = if (arrow || detail.isNotEmpty()) 20.dp else 12.dp, top = 11.dp, bottom = 11.dp),
+        .padding(if (colors.isCinema) cinemaRowPadding
+            else PaddingValues(start = 20.dp, end = if (arrow || detail.isNotEmpty()) 20.dp else 12.dp, top = 11.dp, bottom = 11.dp)),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         if (icon != null) Icon(icon, null, Modifier.size(21.dp), tint)
         if (action.isNotEmpty()) JournalImage("action_$action", "", Modifier.size(21.dp), tint)
@@ -120,6 +130,7 @@ private fun Item(label: String, tag: String, detail: String = "", icon: ImageVec
 
 @Composable
 private fun Selection(choices: List<String>, selected: Int, tag: String, choose: (Int) -> Unit) {
+    if (colors.isCinema) return TactileSegmentedControl(choices, selected, tag, choose, Modifier.padding(horizontal = 14.dp, vertical = 12.dp))
     Row(Modifier.fillMaxWidth().padding(8.dp).clip(CircleShape).background(colors.line).padding(3.dp)) {
         choices.forEachIndexed { i, label ->
             val active = i == selected
@@ -134,14 +145,17 @@ private fun Selection(choices: List<String>, selected: Int, tag: String, choose:
 @Composable
 private fun SettingField(label: String, tag: String, content: String, secret: Boolean = false,
                          url: Boolean = false, onEdit: (String) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
     BasicTextField(content, onValueChange = onEdit, singleLine = true, textStyle = TextStyle(color = colors.ink, fontSize = 16.sp),
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         cursorBrush = SolidColor(colors.accent), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false,
             keyboardType = if (secret) KeyboardType.Password else if (url) KeyboardType.Uri else KeyboardType.Text,
             imeAction = ImeAction.Done),
-        modifier = Modifier.fillMaxWidth().testTag(tag).semantics { contentDescription = label },
+        modifier = Modifier.fillMaxWidth().then(if (colors.isCinema) Modifier.padding(14.dp, 8.dp).onFocusChanged { focused = it.isFocused }.recessedWell(rowShape, focused)
+            else Modifier).testTag(tag).semantics { contentDescription = label },
         decorationBox = { inside ->
-            Column(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+            Column(Modifier.fillMaxWidth().heightIn(min = 54.dp)
+                .padding(horizontal = if (colors.isCinema) 14.dp else 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.Center) {
                 if (content.isNotEmpty()) Text(label, color = colors.muted, fontSize = 12.sp)
                 Box {
@@ -214,6 +228,8 @@ fun SettingsPanel(ui: JournalState, model: JournalModel) {
             Item("影片服务 Key", "movieKeys", services.joinToString(" / ").ifEmpty { "未设置" }, arrow = true) { model.panel(Page.Keys) }
         }
         Group("外观") {
+            StyleCards(ui.themeStyle, model::changeThemeStyle)
+            Line()
             Selection(Appearance.entries.map { it.caption }, ui.appearance.ordinal, "theme") { model.changeTheme(Appearance.entries[it]) }
         }
         Group("外屏票夹") {
@@ -237,7 +253,8 @@ fun SettingsPanel(ui: JournalState, model: JournalModel) {
             Line()
             Item("影见 · Android", "version", BuildConfig.VERSION_NAME)
             Line()
-            Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp).testTag("filmCredits"),
+            Column(Modifier.padding(if (colors.isCinema) cinemaCardPadding
+                else PaddingValues(horizontal = 20.dp, vertical = 16.dp)).testTag("filmCredits"),
                 verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     JournalImage("tmdb", "TMDB", Modifier.background(hex("#032541"), RoundedCornerShape(6.dp))
@@ -252,8 +269,8 @@ fun SettingsPanel(ui: JournalState, model: JournalModel) {
     if (warning) {
         JournalAlert(onDismissRequest = { warning = false }, title = { Text("导出完整备份？") },
             text = { Text("备份文件未加密，包含已配置的明文 TMDB / OMDb Key。请保存在可信位置。同步口令、识票 Key 和票根原图不会导出。") },
-            confirmButton = { TextButton({ warning = false; backup.launch(ExportKind.Backup.filename()) }, Modifier.testTag("confirmBackup")) { Text("选择位置") } },
-            dismissButton = { TextButton({ warning = false }) { Text("取消") } })
+            confirmButton = { JournalTextButton({ warning = false; backup.launch(ExportKind.Backup.filename()) }, Modifier.testTag("confirmBackup")) { Text("选择位置") } },
+            dismissButton = { JournalTextButton({ warning = false }) { Text("取消") } })
     }
     ui.preview?.let { preview ->
         var replacing by remember(preview) { mutableStateOf(false) }
@@ -264,18 +281,18 @@ fun SettingsPanel(ui: JournalState, model: JournalModel) {
                 if (replacing) Text("\n将保留并合并海报与影院校正。被移除的场次会产生删除标记，下次同步也会从其他设备删除。")
                 else {
                     Text("\n合并会保留本机记录，按片名、日期、影院、座位去重。")
-                    TextButton({ replacing = true }, Modifier.testTag("replace"), enabled = !ui.busy) {
+                    JournalTextButton({ replacing = true }, Modifier.testTag("replace"), enabled = !ui.busy) {
                         Text("替换全部记录…", color = MaterialTheme.colorScheme.error)
                     }
                 }
             } },
             confirmButton = {
-                TextButton({ model.applyImport(replacing) }, Modifier.testTag(if (replacing) "confirmReplace" else "merge"),
+                JournalTextButton({ model.applyImport(replacing) }, Modifier.testTag(if (replacing) "confirmReplace" else "merge"),
                     enabled = !ui.busy) {
                     Text(if (replacing) "确认替换" else "合并导入", color = if (replacing) MaterialTheme.colorScheme.error else colors.accent)
                 }
             },
-            dismissButton = { TextButton({ if (replacing) replacing = false else model.back() }, enabled = !ui.busy) {
+            dismissButton = { JournalTextButton({ if (replacing) replacing = false else model.back() }, enabled = !ui.busy) {
                 Text(if (replacing) "返回" else "取消")
             } })
     }
@@ -308,13 +325,13 @@ fun PrivacyPanel(ui: JournalState, model: JournalModel) {
                 Text("app.yingjian.android", color = colors.muted, fontFamily = mono, fontSize = 12.sp)
             }
             SelectionContainer {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface)
-                    .padding(horizontal = 19.dp)) {
+                Column(Modifier.fillMaxWidth().journalCard(colors.cardShape(24.dp))
+                    .padding(horizontal = if (colors.isCinema) 16.dp else 19.dp)) {
                     repeat(sections.length()) { index ->
                         val section = sections.getJSONObject(index)
                         val paragraphs = section.getJSONArray("paragraphs")
-                        if (index > 0) HorizontalDivider(thickness = .7.dp, color = colors.line)
-                        Column(Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                        if (index > 0) EmbossedDivider(thickness = .7.dp, color = colors.line)
+                        Column(Modifier.fillMaxWidth().padding(vertical = if (colors.isCinema) 14.dp else 20.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(section.getString("heading"), Modifier.semantics { heading() },
                                 color = colors.accent, fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.Bold)
@@ -339,10 +356,11 @@ fun PrivacyPanel(ui: JournalState, model: JournalModel) {
 
 @Composable
 private fun Toggle(label: String, tag: String, active: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp),
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).padding(horizontal = 16.dp, vertical = if (colors.isCinema) 4.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = colors.ink, fontSize = 16.sp)
-        Switch(active, change, Modifier.testTag(tag).semantics { contentDescription = label })
+        val toggle = Modifier.testTag(tag).semantics { contentDescription = label }
+        if (colors.isCinema) TactileSwitch(active, change, toggle) else Switch(active, change, toggle)
     }
 }
 
@@ -402,7 +420,9 @@ private fun CheckButton(kind: String, key: String, provider: Provider? = null, b
         Spacer(Modifier.height(9.dp))
         if (checked.models.isNotEmpty()) {
             JournalMenu(Modifier.heightIn(max = 390.dp), anchor = { open ->
-                TextButton(open) { Text("从 ${checked.models.size} 个可用模型中选择") }
+                JournalTextButton(open, if (colors.isCinema) Modifier.padding(start = 16.dp, bottom = 12.dp) else Modifier) {
+                    Text("从 ${checked.models.size} 个可用模型中选择")
+                }
             }) { close ->
                 checked.models.forEach { name ->
                     JournalMenuItem(text = { Text(name) }, onClick = { close(); choose(name) })
@@ -490,5 +510,82 @@ fun VisionPanel(ui: JournalState, model: JournalModel) {
             }
         }
         if (!valid) Note("请填写有效的自定义 HTTPS 地址，或清空地址。", true)
+    }
+}
+
+@Composable
+private fun StyleCards(current: ThemeStyle, choose: (ThemeStyle) -> Unit) {
+    val haptic = LocalHapticFeedback.current
+    val palette = colors
+    val cinema = palette.isCinema
+    Text("主题风格", Modifier.padding(start = if (cinema) 16.dp else 18.dp, top = 14.dp, bottom = if (cinema) 2.dp else 0.dp), color = colors.ink, fontSize = 16.sp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = if (cinema) 14.dp else 12.dp, vertical = 12.dp).selectableGroup().height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for (style in ThemeStyle.entries) {
+            val active = current == style
+            val preview = remember(palette.dark, style) { palette.preview(style) }
+            val shape = colors.cardShape(12.dp)
+            Column(Modifier.weight(1f).fillMaxHeight().clip(shape).testTag("themeStyle-${style.key}")
+                .then(if (active) Modifier.background(colors.accent.copy(alpha = if (colors.dark) .10f else .06f), shape) else Modifier)
+                .border(if (active) 1.5.dp else 1.dp, if (active) colors.accent else colors.line, shape)
+                .selectable(active, role = Role.RadioButton) {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    choose(style)
+                }.padding(if (cinema) 7.dp else 5.dp)) {
+                CompositionLocalProvider(LocalPalette provides preview) { StylePreview(cinema) }
+                Row(Modifier.padding(if (cinema) PaddingValues(start = 3.dp, end = 3.dp, top = 7.dp) else PaddingValues(5.dp)),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(style.caption, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = colors.ink, fontSize = 14.sp)
+                    if (active) Icon(Icons.Default.Check, null, Modifier.size(16.dp), colors.accent)
+                }
+                Text(style.summary, Modifier.padding(if (cinema) PaddingValues(start = 3.dp, end = 3.dp, top = 3.dp, bottom = 2.dp)
+                    else PaddingValues(horizontal = 5.dp, vertical = 2.dp)),
+                    fontSize = 11.sp, lineHeight = 15.sp, color = colors.muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StylePreview(cinemaFrame: Boolean) {
+    val c = colors.cinema
+    val cinema = colors.isCinema
+    val poster = Brush.linearGradient(listOf(Color(0xff234652), Color(0xff779894), Color(0xffefbe84)))
+    Box(Modifier.fillMaxWidth().height(98.dp).clip(if (cinemaFrame) RoundedCornerShape(7.dp) else colors.cardShape(8.dp)).cinemaCanvas()) {
+        if (cinema) {
+            Row(Modifier.fillMaxWidth().height(22.dp).cinemaChromeBar().padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(23.dp, 5.dp).background(c.chromeBar.content, RoundedCornerShape(1.dp)))
+                Spacer(Modifier.weight(1f))
+                BarSymbol.Search.Draw(Modifier.size(10.dp), c.chromeIcon)
+                Spacer(Modifier.padding(start = 6.dp).size(17.dp, 11.dp)
+                    .tactileSurface(c.accentControl, rowShape, elevation = 0.dp))
+            }
+        } else Row(Modifier.fillMaxWidth().height(22.dp)
+            .frostedSurface(FrostKind.HeaderControl, RectangleShape)
+            .padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.size(23.dp, 5.dp).background(colors.ink, CircleShape))
+            Spacer(Modifier.weight(1f))
+            Row(Modifier.background(colors.paper.copy(.75f), CircleShape)) {
+                BarSymbol.Search.Draw(Modifier.padding(3.dp).size(9.dp))
+                BarSymbol.More.Draw(Modifier.padding(3.dp).size(9.dp))
+            }
+        }
+        Row(Modifier.padding(start = 8.dp, end = 8.dp, top = 30.dp).fillMaxWidth().height(51.dp)
+            .ticketPaper(true, 22.dp, miniature = true)) {
+            Spacer(Modifier.fillMaxHeight().fillMaxWidth(.27f).background(poster))
+            Column(Modifier.weight(1f).padding(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Spacer(Modifier.fillMaxWidth(.8f).height(5.dp).background(colors.ink, CircleShape))
+                Spacer(Modifier.fillMaxWidth().height(2.dp).background(colors.muted, CircleShape))
+                Spacer(Modifier.fillMaxWidth(.6f).height(2.dp).background(colors.muted, CircleShape))
+                Spacer(Modifier.size(13.dp, 4.dp).background(colors.accent, CircleShape))
+            }
+            Barcode("0037", Modifier.padding(6.dp).size(10.dp, 27.dp), vertical = true)
+        }
+        val add = Modifier.align(Alignment.BottomEnd).padding(6.dp).size(22.dp)
+        if (cinema) Spacer(add.amberButton(false))
+        else Box(add.background(colors.accent, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, null, Modifier.size(14.dp), Color.White)
+        }
     }
 }

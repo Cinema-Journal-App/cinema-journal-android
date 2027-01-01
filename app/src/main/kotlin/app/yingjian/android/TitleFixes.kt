@@ -50,9 +50,9 @@ private fun ConfirmTitle(rename: Rename, shelf: Shelf, model: JournalModel, clos
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(rename.titles.joinToString("、") { "《$it》" }, color = colors.muted, fontSize = 14.sp)
-                OutlinedTextField(text, { preview = null; text = it }, Modifier.fillMaxWidth().testTag("newTitle"),
+                JournalTextField(text, { preview = null; text = it }, Modifier.fillMaxWidth().testTag("newTitle"),
                     label = { Text("片名") }, maxLines = 3)
-                for (other in suggested) if (other != text) TextButton({ preview = null; text = other }) {
+                for (other in suggested) if (other != text) JournalTextButton({ preview = null; text = other }) {
                     Text("采用 TMDB 片名「$other」")
                 }
                 if (change != null && change.affected > 0) {
@@ -64,18 +64,19 @@ private fun ConfirmTitle(rename: Rename, shelf: Shelf, model: JournalModel, clos
             }
         },
         confirmButton = {
-            TextButton({
+            JournalTextButton({
                 change?.let { model.rename(rename.titles, it.target); close() }
             }, Modifier.testTag("confirmRename"), enabled = (change?.affected ?: 0) > 0) { Text("确认改名") }
         },
-        dismissButton = { TextButton(close) { Text("取消") } })
+        dismissButton = { JournalTextButton(close) { Text("取消") } })
 }
 
 @Composable
 private fun FixGroup(fix: TitleFix, desk: TitleDesk, library: Library, model: JournalModel, rename: (Rename) -> Unit) {
     var selected by rememberSaveable(fix.id) { mutableStateOf(fix.suggested) }
     val source = desk.byTitle[fix.titles.first()]?.id?.let { library.byId[it] }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(colors.card)).background(colors.surface).padding(16.dp),
+    Column(Modifier.fillMaxWidth().journalCard(RoundedCornerShape(colors.card))
+        .padding(if (colors.isCinema) cinemaCardPadding else PaddingValues(16.dp)),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             if (source != null) Poster(source, Modifier.width(58.dp).aspectRatio(2f/3), radius = 7.dp, size = 154)
@@ -97,11 +98,11 @@ private fun FixGroup(fix: TitleFix, desk: TitleDesk, library: Library, model: Jo
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            Button({ rename(Rename(fix.titles, selected)) }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("unify"),
+            JournalButton({ rename(Rename(fix.titles, selected)) }, Modifier.weight(1f).heightIn(min = 48.dp).testTag("unify"),
                 enabled = fix.titles != listOf(selected)) { Text("统一为所选") }
-            TextButton({ model.ignoreTitle(fix.id) }, Modifier.testTag("ignoreFix")) { Text("忽略") }
+            JournalTextButton({ model.ignoreTitle(fix.id) }, Modifier.testTag("ignoreFix")) { Text("忽略") }
             JournalMenu(anchor = { open ->
-                IconButton(open) { Icon(Icons.Default.MoreVert, "更多") }
+                IconButton(open, shape = iconButtonShape) { Icon(Icons.Default.MoreVert, "更多") }
             }) { close ->
                 for (title in fix.titles) JournalMenuItem(text = { Text("把「$title」改成…") },
                     onClick = { close(); rename(Rename(listOf(title), title)) })
@@ -130,7 +131,7 @@ fun TitlesScreen(ui: JournalState, model: JournalModel) {
         loaded = model.titleReport(query)
     }
     val ignored = ui.ignoredTitles
-    Column(Modifier.fillMaxSize().background(colors.paper), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().cinemaCanvas(), horizontalAlignment = Alignment.CenterHorizontally) {
         ToolHeader("片名纠错", model)
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
             QueryField(query, "搜索片名，手动改名", "titleQuery", { query = it; loaded = null })
@@ -146,16 +147,17 @@ fun TitlesScreen(ui: JournalState, model: JournalModel) {
                         if (desk.titles.isEmpty()) item { Text("没有片名包含「$query」", color = colors.muted) }
                         items(desk.titles, key = { it.title }) { result ->
                             val film = library.byId[result.id]
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(colors.surface)
+                            Row(Modifier.fillMaxWidth().journalCard(colors.cardShape(15.dp))
                                 .testTag("title-${result.title}").clickable { rename = Rename(listOf(result.title), result.title) }
-                                .padding(12.dp), horizontalArrangement = Arrangement.spacedBy(13.dp),
+                                .padding(if (colors.isCinema) cinemaRowPadding
+                                    else PaddingValues(12.dp)), horizontalArrangement = Arrangement.spacedBy(13.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                                 if (film != null) Poster(film, Modifier.width(38.dp).aspectRatio(2f/3), 6.dp, size = 154)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(result.title, fontWeight = FontWeight.Medium, fontSize = 15.sp, color = colors.ink)
                                     Text("${result.count} 场", color = colors.muted, fontSize = 13.sp)
                                 }
-                                TextButton({ model.pickPoster(result.title) }) { Text("换海报") }
+                                JournalTextButton({ model.pickPoster(result.title) }) { Text("换海报") }
                                 Icon(Icons.Default.Edit, "改片名", Modifier.size(18.dp), tint = colors.muted)
                             }
                         }
@@ -167,8 +169,9 @@ fun TitlesScreen(ui: JournalState, model: JournalModel) {
                         if (reviews.isNotEmpty()) item { ReportHeading("核对海报", "这些片名和匹配到的影片差别较大，可能是译名不同，也可能配错了海报。") }
                         items(reviews, key = { it.id }) { review ->
                             val film = desk.byTitle[review.title]?.let { library.byId[it.id] }
-                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(colors.card)).background(colors.surface)
-                                .padding(16.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                            Column(Modifier.fillMaxWidth().journalCard(RoundedCornerShape(colors.card))
+                                .padding(if (colors.isCinema) cinemaCardPadding
+                                    else PaddingValues(16.dp)), verticalArrangement = Arrangement.spacedBy(11.dp)) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (film != null) Poster(film, Modifier.width(66.dp).aspectRatio(2f/3), 7.dp, size = 154)
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,9 +184,9 @@ fun TitlesScreen(ui: JournalState, model: JournalModel) {
                                     }
                                 }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Button({ model.pickPoster(review.title) }) { Text("换海报") }
-                                    TextButton({ rename = Rename(listOf(review.title), review.match.title) }) { Text("采用片名") }
-                                    TextButton({ model.ignoreTitle(review.id) }) { Text("忽略") }
+                                    JournalButton({ model.pickPoster(review.title) }) { Text("换海报") }
+                                    JournalTextButton({ rename = Rename(listOf(review.title), review.match.title) }) { Text("采用片名") }
+                                    JournalTextButton({ model.ignoreTitle(review.id) }) { Text("忽略") }
                                 }
                             }
                         }
@@ -191,7 +194,7 @@ fun TitlesScreen(ui: JournalState, model: JournalModel) {
                             EmptyState("没发现问题", "可搜索片名手动修改")
                         }
                         if (ignored.isNotEmpty()) item {
-                            TextButton({ model.ignoreTitle(null) }, Modifier.testTag("restoreIgnored")) {
+                            JournalTextButton({ model.ignoreTitle(null) }, Modifier.testTag("restoreIgnored")) {
                                 Text("恢复已忽略的 ${ignored.size} 条")
                             }
                         }

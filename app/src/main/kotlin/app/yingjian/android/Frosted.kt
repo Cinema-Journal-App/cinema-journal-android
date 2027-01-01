@@ -30,6 +30,7 @@ enum class FrostKind { ThinPaper, PaperTint, Toolbar, HeaderControl, DarkStage, 
 // 顶栏中线以上保持虚化，向下逐渐露出清晰的列表和地图。
 @Composable
 internal fun Modifier.frostedHeader(source: HazeState): Modifier {
+    if (colors.isCinema) return cinemaChromeBar()
     val paper = colors.paper
     val top = topInset
     val center = with(LocalDensity.current) { (top + barHeight / 2).toPx() }
@@ -63,11 +64,21 @@ fun Modifier.frostedSurface(
     kind: FrostKind,
     shape: Shape,
     forceTintOnly: Boolean = false,
-    dragging: Boolean = false,
+    dragging: Boolean = false, pressed: Boolean = false,
 ): Modifier = composed {
     val source = LocalContentBackdrop.current
     val palette = colors
     val darkGlass = kind == FrostKind.DarkStage || kind == FrostKind.DeepPageNumber
+    if (palette.isCinema) {
+        val c = palette.cinema
+        val spec = when {
+            dragging -> c.accentControl
+            darkGlass -> c.stage
+            kind == FrostKind.Menu -> c.surface
+            else -> c.control
+        }
+        return@composed Modifier.tactileSurface(spec, shape, pressed, if (kind == FrostKind.Menu) 0.dp else 3.dp)
+    }
     val paper = if (darkGlass) Color(0xff0d0c0b) else palette.paper
     val base = when {
         dragging -> palette.amber

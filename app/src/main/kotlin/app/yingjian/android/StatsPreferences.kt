@@ -36,7 +36,7 @@ internal fun LazyListScope.preferences(s: Statistics, wide: Boolean, library: Li
                         Box {
                             Poster(film, Modifier.fillMaxWidth().aspectRatio(2f / 3f))
                             Text("×${item.count}", Modifier.align(Alignment.TopEnd).padding(6.dp)
-                                .background(colors.amber, CircleShape).padding(7.dp, 3.dp),
+                                .background(colors.amber, chipShape).padding(7.dp, 3.dp),
                                 fontFamily = mono, color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 11.sp)
                         }
                         Text(item.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
@@ -83,11 +83,12 @@ private fun Formats(s: Statistics, library: Library, model: JournalModel) {
             fontSize = 12.sp, color = colors.accent, fontWeight = FontWeight.SemiBold)
     }
     StatCard(Modifier.testTag("formats").animateContentSize(), spacing = 0.dp) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(colors.ink.copy(.06f), CircleShape).padding(3.dp),
+        Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).then(if (colors.isCinema) Modifier.recessedWell(rowShape)
+            else Modifier.background(colors.ink.copy(.06f), CircleShape)).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             parts.forEachIndexed { i, part ->
                 val active = selectedCategory == part.category
-                Box(Modifier.weight(part.share.coerceAtLeast(.025f)).height(15.dp).clip(RoundedCornerShape(4.dp))
+                Box(Modifier.weight(part.share.coerceAtLeast(.025f)).height(15.dp).clip(if (colors.isCinema) segmentThumbShape else RoundedCornerShape(4.dp))
                     .background(part.tone().copy(if (selectedCategory == null || active) 1f else .25f))
                     .testTag("slice-$i").semantics { selected = active; contentDescription = part.category }
                     .clickable {
@@ -97,7 +98,7 @@ private fun Formats(s: Statistics, library: Library, model: JournalModel) {
             }
         }
         parts.take(if (expanded) parts.size else 6).forEachIndexed { i, part ->
-            if (i > 0) HorizontalDivider(Modifier.padding(start = 20.dp), color = colors.line)
+            if (i > 0) EmbossedDivider(Modifier.padding(start = if (colors.isCinema) 21.dp else 20.dp), color = colors.line)
             val active = selectedCategory == part.category
             val tone = part.tone()
             Row(Modifier.fillMaxWidth().testTag("format-$i").clip(rowShape).semantics { selected = active }
@@ -107,7 +108,7 @@ private fun Formats(s: Statistics, library: Library, model: JournalModel) {
                         (s.selectedYear == null || it.viewingYear == s.selectedYear) && it.print.category == part.category
                     }.map { it.id }
                     model.visits((s.selectedYear?.let { "$it 年 · " } ?: "") + part.category, ids)
-                }.heightIn(min = 46.dp).padding(horizontal = 4.dp),
+                }.heightIn(min = 46.dp).padding(horizontal = 4.dp, vertical = if (colors.isCinema) 10.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Box(Modifier.size(8.dp).background(tone, CircleShape))
                 Box(Modifier.weight(1f)) {
@@ -118,7 +119,7 @@ private fun Formats(s: Statistics, library: Library, model: JournalModel) {
                 Chevron(colors.muted, Modifier.size(10.dp))
             }
         }
-        if (parts.size > 6) TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+        if (parts.size > 6) JournalTextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
             Text(if (expanded) "收起制式列表 ⌃" else "展开其余 ${parts.size - 6} 种制式 ⌄", color = colors.accent, fontSize = 12.sp)
         }
     }
@@ -143,13 +144,13 @@ private fun FavoriteCinemas(s: Statistics, library: Library, model: JournalModel
         model.cinema(top.key)
     }
     if (ranks.size == 1) return
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(if (colors.isCinema) 12.dp else 10.dp))
     StatCard(Modifier.animateContentSize(), spacing = 0.dp) {
         for (i in 1 until minOf(ranks.size, if (expanded) 10 else 5)) {
-            if (i > 1) HorizontalDivider(Modifier.padding(start = 68.dp), color = colors.line)
+            if (i > 1) EmbossedDivider(Modifier.padding(start = if (colors.isCinema) 72.dp else 68.dp), color = colors.line)
             val rank = ranks[i]
             Row(Modifier.fillMaxWidth().testTag("rank-$i").clip(rowShape).clickable { model.cinema(rank.key) }
-                .padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = if (colors.isCinema) 4.dp else 0.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text((i + 1).toString().padStart(2, '0'), fontSize = 11.sp, fontFamily = mono,
                     color = if (i < 3) colors.accent else colors.muted)
@@ -162,7 +163,7 @@ private fun FavoriteCinemas(s: Statistics, library: Library, model: JournalModel
                 Chevron(colors.muted, Modifier.size(10.dp))
             }
         }
-        if (ranks.size > 5) TextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
+        if (ranks.size > 5) JournalTextButton({ expanded = !expanded }, Modifier.fillMaxWidth()) {
             Text(if (expanded) "收起榜单 ⌃" else "展开前 ${ranks.size} 名 ⌄", color = colors.accent, fontSize = 12.sp)
         }
     }

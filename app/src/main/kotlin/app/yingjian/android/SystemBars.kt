@@ -60,14 +60,14 @@ internal fun JournalSystemBars(window: Window, dark: Boolean, projecting: Boolea
 }
 
 @Composable
-internal fun DialogSystemBars() {
+internal fun DialogSystemBars(dark: Boolean = true) {
     val dialog = LocalView.current.parent as? DialogWindowProvider ?: return
     // 系统栏下面是居中表单的暗色遮罩、相机或原图黑底。
     val reduced = LocalReducedMotion.current
     LaunchedEffect(dialog.window, reduced) {
         dialog.window.setWindowAnimations(if (reduced) 0 else R.style.JournalPanelMotion)
     }
-    JournalSystemBars(dialog.window, dark = true)
+    JournalSystemBars(dialog.window, dark)
 }
 
 internal val topInset: Dp

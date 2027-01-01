@@ -28,14 +28,18 @@ import kotlin.math.*
 
 @Composable
 internal fun Switch(labels: List<String>, selected: Int, tag: String, onSelect: (Int) -> Unit) {
-    Row(Modifier.background(colors.ink.copy(alpha = .07f), CircleShape).padding(3.dp)) {
+    val track = if (colors.isCinema) Modifier.recessedWell(rowShape)
+        else Modifier.background(colors.ink.copy(alpha = .07f), CircleShape)
+    val thumb = if (colors.isCinema) segmentThumbShape else CircleShape
+    Row(track.padding(3.dp)) {
         labels.forEachIndexed { i, label ->
             val bg by animateColorAsState(if (i == selected) colors.surface else Color.Transparent, tween(160))
-            Text(label, Modifier.testTag("$tag-$i").clip(CircleShape)
-                .background(bg)
+            Text(label, Modifier.testTag("$tag-$i").clip(thumb)
+                .then(if (colors.isCinema && i == selected) Modifier.tactileSurface(colors.cinema.control, thumb)
+                    else Modifier.background(bg))
                 .semantics { this.selected = i == selected }.clickable { onSelect(i) }
                 .padding(horizontal = 13.dp, vertical = 5.dp),
-                fontSize = 12.5.sp, lineHeight = 16.sp, color = colors.ink, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Medium)
+                fontSize = 12.5.sp, lineHeight = 16.sp, color = if (colors.isCinema && i == selected) colors.accent else colors.ink, fontWeight = if (i == selected) FontWeight.Bold else FontWeight.Medium)
         }
     }
 }
@@ -83,10 +87,10 @@ internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: (
                         Modifier.testTag("trendOpen").pillClick { open(chosen) }.padding(4.dp),
                         fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.accent)
                 }
-                Box(Modifier.size(36.dp).testTag("$name-close").clip(CircleShape)
+                Box(Modifier.size(36.dp).testTag("$name-close").clip(chipShape)
                     .semantics { contentDescription = "退出选中" }.clickable { selected = -1 },
                     contentAlignment = Alignment.Center) {
-                    Text("×", Modifier.background(colors.ink.copy(.085f), CircleShape).padding(horizontal = 6.dp),
+                    Text("×", Modifier.background(colors.ink.copy(.085f), chipShape).padding(horizontal = 6.dp),
                         color = colors.ink, fontSize = 18.sp, lineHeight = 22.sp)
                 }
             }
@@ -200,6 +204,9 @@ internal fun Chart(title: String, points: List<Trend>, spend: Boolean, change: (
                                 this.selected = i == selected
                                 onClick { toggle(i); true }
                             }, contentAlignment = Alignment.BottomCenter) {
+                            if (!spend && colors.isCinema) {
+                                Spacer(Modifier.padding(bottom = 22.dp).size(barWidth, height).background(colors.ink.copy(.055f), shape))
+                            }
                             if (!spend && values[i] > 0) {
                                 val targetAlpha = if (selected == i || chosen == null) 1f else .3f
                                 val alpha by animateFloatAsState(
@@ -248,8 +255,9 @@ internal fun LazyListScope.trends(
 
 @Composable
 internal fun MicroBar(ratio: Float, tint: Color, modifier: Modifier = Modifier) {
-    Box(modifier.clip(CircleShape).background(colors.ink.copy(.06f))) {
-        if (ratio > 0) Spacer(Modifier.fillMaxWidth(ratio.coerceAtLeast(.04f)).fillMaxHeight().background(tint, CircleShape))
+    Box(if (colors.isCinema) modifier.recessedWell(rowShape)
+        else modifier.clip(CircleShape).background(colors.ink.copy(.06f))) {
+        if (ratio > 0) Spacer(Modifier.fillMaxWidth(ratio.coerceAtLeast(.04f)).fillMaxHeight().background(tint, chipShape))
     }
 }
 
@@ -272,7 +280,7 @@ private fun ComparisonCard(y: Comparison) {
         }
         compare("观影场次", y.count.toDouble(), y.previousCount.toDouble(), y.countDelta.toLong(), y.countPercent?.toLong(), false)
         if (y.previousCNYSpend > 0 || y.cnySpend > 0) {
-            HorizontalDivider(color = colors.line)
+            EmbossedDivider(color = colors.line)
             compare("人民币花费", y.cnySpend, y.previousCNYSpend, y.spendDelta, y.spendPercent, true)
         }
     }
@@ -291,9 +299,10 @@ private fun Insights(s: Statistics, wide: Boolean, model: JournalModel, year: (I
         s.selectedYear == null && s.yearlyTrend.size > 1 -> "横跨 ${s.yearlyTrend.size} 个观影年份"
         else -> "观影日均 %.1f 场".format(s.datedCount.toDouble() / days)
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val gap = if (colors.isCinema) 12.dp else 10.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         (0..3).chunked(if (wide) 4 else 2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 @Composable fun tile(index: Int, icon: String, title: String, value: Int?, unit: String, note: String, action: (() -> Unit)? = null) {
                     val click = if (action == null) Modifier else Modifier.clip(RoundedCornerShape(colors.card)).clickable(onClick = action)
                     StatCard(Modifier.weight(1f).testTag("insight-$index").then(click).semantics(mergeDescendants = true) {}, spacing = 5.dp) {

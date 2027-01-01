@@ -319,7 +319,7 @@ internal fun MapCanvas(pins: List<MapPin>, focus: CinemaPoint?, selected: String
             fitMap(pins.map { it.point }, focus, area, density.density, active)
         }
         val viewport = camera.manual ?: fit
-        Box(Modifier.fillMaxSize().hazeSource(backdrop).background(colors.paper)) {
+        Box(Modifier.fillMaxSize().hazeSource(backdrop).cinemaCanvas()) {
             if (online) StreetMap(pins, selected, area, pixels, camera, viewport, onTap, pick) {
                 street = false
                 failed = true
@@ -336,7 +336,8 @@ internal fun MapCanvas(pins: List<MapPin>, focus: CinemaPoint?, selected: String
                     street = !street
                     failed = false
                 }, contentAlignment = Alignment.Center) {
-                    Text(action, Modifier.shadow(2.dp, CircleShape).frostedSurface(FrostKind.Toolbar, CircleShape)
+                    Text(action, Modifier.then(if (colors.isCinema) Modifier.cinemaKey(false)
+                        else Modifier.shadow(2.dp, CircleShape).frostedSurface(FrostKind.Toolbar, CircleShape))
                         .indication(interaction, ripple(bounded = false))
                         .padding(horizontal = 13.dp, vertical = 7.dp), fontSize = 13.sp, lineHeight = 17.sp, color = colors.ink,
                         fontWeight = FontWeight.Medium, maxLines = 1)
@@ -344,7 +345,7 @@ internal fun MapCanvas(pins: List<MapPin>, focus: CinemaPoint?, selected: String
             }
             Spacer(Modifier.weight(1f))
             Text(if (online) credit else "Natural Earth",
-                Modifier.clip(CircleShape).background(colors.surface.copy(.9f)).testTag("mapCredit")
+                Modifier.clip(chipShape).background(colors.surface.copy(.9f)).testTag("mapCredit")
                     .then(if (online) Modifier.clickable { uri.openUri("https://www.openstreetmap.org/copyright") } else Modifier)
                     .padding(horizontal = 7.dp, vertical = 3.dp), fontSize = 10.sp, lineHeight = 13.sp,
                 letterSpacing = 0.sp, color = colors.ink, maxLines = 2)

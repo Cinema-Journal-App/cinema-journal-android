@@ -76,7 +76,7 @@ fun FootprintMap(d: VenueDesk, model: JournalModel, active: Boolean) {
                     scaleX = 1f - .08f * abs(p)
                     scaleY = scaleX
                     backEdge(p)
-                }.background(colors.paper))
+                }.cinemaCanvas())
         }
     }
 }
@@ -136,7 +136,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
     Box(modifier.fillMaxSize()) {
         val top = topInset
         val bottom = bottomInset
-        val radius = 24.dp
+        val radius = if (colors.isCinema) colors.card else 24.dp
         val density = LocalDensity.current
         val window = LocalWindowInfo.current.containerSize
         val maxWidth = with(density) { window.width.toDp() }
@@ -148,7 +148,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
         val available = maxWidth - start - end
         val frosted = available >= 600.dp
         val surface = if (frosted) FrostKind.HeaderControl else FrostKind.Toolbar
-        val barBottom = top + barHeight + if (frosted) 20.dp else 0.dp
+        val barBottom = top + barHeight + if (frosted && !colors.isCinema) 20.dp else 0.dp
         val wide = available >= 640.dp && maxWidth > maxHeight
         val side = wide && !full
         val listWidth = if (wide) (available * .42f).coerceIn(312.dp, 420.dp) else available
@@ -183,7 +183,9 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
             streets = city != null, camera = camera, insets = mapPadding, backdrop = backdrop) { pin ->
             if (city == null) enter(pin.key) else pin.venue?.let(::select)
         }
-        if (frosted) Spacer(Modifier.size(mapWidth, barBottom).frostedHeader(backdrop))
+        if (colors.isCinema) {
+            if (LocalBarSlot.current?.inPage == true) Spacer(Modifier.fillMaxWidth().height(barBottom).cinemaChromeBar())
+        } else if (frosted) Spacer(Modifier.size(mapWidth, barBottom).frostedHeader(backdrop))
         else Spacer(Modifier.fillMaxWidth().height(top + 16.dp).background(Brush.verticalGradient(
             listOf(colors.paper.copy(.76f), colors.paper.copy(0f)))))
         val moved by remember(camera) { derivedStateOf { camera.manual != null } }
@@ -196,16 +198,16 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                 if (city != null || canFit) Row(Modifier.align(Alignment.Center).padding(horizontal = 54.dp).barSurface(surface),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (city != null) Text(city.name, Modifier.weight(1f, fill = false).testTag("cityCaption")
-                        .padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp, color = colors.ink,
+                        .padding(horizontal = 16.dp, vertical = 10.dp), fontSize = 15.sp, style = barTextStyle, color = if (colors.isCinema) colors.cinema.chromeBar.content else colors.ink,
                         fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (canFit) {
-                        if (city != null) VerticalDivider(Modifier.height(16.dp), color = colors.line)
-                        Box(Modifier.testTag("fitMap").heightIn(min = 42.dp).clip(CircleShape).clickable {
+                        if (city != null) EmbossedDivider(Modifier.height(16.dp), vertical = true)
+                        Box(Modifier.testTag("fitMap").heightIn(min = 42.dp).clip(chipShape).clickable {
                             camera.manual = null
                             places.selected = null
                         }.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                             Text(if (city == null) "显示全部城市" else "显示全部", fontSize = 14.sp,
-                                color = colors.accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                color = if (colors.isCinema) colors.cinema.chromeIcon else colors.accent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -214,7 +216,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
             }
         }
         val revealing by remember { derivedStateOf { back.value != 0f } }
-        val sheet = if (wide) Modifier.align(Alignment.CenterEnd).width(listWidth + end).fillMaxHeight()
+        val sheet = if (wide) Modifier.align(Alignment.CenterEnd).padding(top = if (colors.isCinema) barBottom else 0.dp).width(listWidth + end).fillMaxHeight()
             else Modifier.align(Alignment.BottomCenter).height(panel).fillMaxWidth()
         val shape = if (wide) RoundedCornerShape(topStart = radius, bottomStart = radius)
             else RoundedCornerShape(topStart = radius, topEnd = radius)
@@ -222,8 +224,9 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
             val progress = if (full) 1f - abs(back.value) else 0f
             if (wide) IntOffset(((listWidth + end).toPx() * progress).roundToInt(), 0)
             else IntOffset(0, (panel.toPx() * progress).roundToInt())
-        }, color = colors.paper, shape = shape, shadowElevation = 9.dp) {
-            Column(Modifier.padding(start = if (wide) 0.dp else start, top = if (wide) top else 0.dp, end = end)) {
+        }, color = colors.paper, shape = shape, shadowElevation = if (colors.isCinema) 2.dp else 9.dp) {
+            Column(Modifier.tactileSurface(colors.cinema.surface, shape, elevation = 0.dp)
+                .padding(start = if (wide) 0.dp else start, top = if (wide && !colors.isCinema) top else 0.dp, end = end)) {
                 val drag = rememberDraggableState { delta ->
                     dragging = ((dragging ?: panel) - with(density) { delta.toDp() }).coerceIn(collapsed, expanded)
                 }
@@ -243,7 +246,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                         dragging = null
                     }).clip(RoundedCornerShape(radius)).clickable { places.panel = (places.panel + 1) % 3 }
                 Column(Modifier.fillMaxWidth().height(if (wide) header - 12.dp else header)
-                    .testTag("mapPanel").then(handle).padding(horizontal = 20.dp)) {
+                    .testTag("mapPanel").then(handle).padding(horizontal = if (colors.isCinema) 16.dp else 20.dp)) {
                     if (!wide) Box(Modifier.padding(top = 9.dp).align(Alignment.CenterHorizontally)
                         .size(39.dp, 5.dp).background(colors.muted.copy(.42f), CircleShape))
                     Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -269,14 +272,17 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                     }
                 }
                 if (wide || panel > collapsed) LazyColumn(Modifier.fillMaxWidth().testTag("mapList"), state = list,
-                    contentPadding = PaddingValues(18.dp, 3.dp, 18.dp, 3.dp + bottom)) {
+                    contentPadding = if (colors.isCinema) PaddingValues(bottom = bottom)
+                        else PaddingValues(18.dp, 3.dp, 18.dp, 3.dp + bottom)) {
                     if (city == null) {
                         if (d.cities.isEmpty()) item {
-                            Text("为影院填上所在城市，就能在地图上看到足迹。", Modifier.padding(vertical = 20.dp), color = colors.muted)
+                            Text("为影院填上所在城市，就能在地图上看到足迹。", Modifier
+                                .padding(if (colors.isCinema) cinemaCardPadding else PaddingValues(vertical = 20.dp)), color = colors.muted)
                         }
                         items(d.cities, key = { it.name }) { c ->
                             Row(Modifier.fillMaxWidth().testTag("map-${c.name}").clip(rowShape).clickable { enter(c.name) }
-                                .padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                                .padding(if (colors.isCinema) cinemaRowPadding
+                                    else PaddingValues(vertical = 12.dp)), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 JournalImage("action_pin", "", Modifier.background(colors.accent, CircleShape)
                                     .padding(4.dp).size(15.dp), colors.paper)
@@ -289,7 +295,7 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                                 Text("场", color = colors.muted, fontSize = 13.sp)
                                 Chevron(colors.muted.copy(.65f))
                             }
-                            HorizontalDivider(color = colors.line)
+                            EmbossedDivider(if (colors.isCinema) Modifier.padding(horizontal = 16.dp) else Modifier, color = colors.line)
                         }
                         if (d.unassigned > 0) item { Text("另有 ${d.unassigned} 家影院没填城市", Modifier.padding(16.dp), color = colors.muted) }
                     } else {
@@ -304,13 +310,14 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                                 searching == v.key -> "正在查找…"
                                 else -> "等待定位"
                             }
-                            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(
+                            Row(Modifier.fillMaxWidth().clip(colors.cardShape(14.dp)).background(
                                 if (active) colors.accent.copy(.1f) else Color.Transparent)
                                 .testTag("mapVenue-${v.ids.first()}").clickable { select(v) }
-                                .padding(start = 4.dp, top = 10.dp, bottom = 7.dp),
+                                .padding(if (colors.isCinema) cinemaRowPadding
+                                    else PaddingValues(start = 4.dp, top = 10.dp, bottom = 7.dp)),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                VenueMark(v, 38.dp)
+                                horizontalArrangement = Arrangement.spacedBy(if (colors.isCinema) 12.dp else 10.dp)) {
+                                VenueMark(v, if (colors.isCinema) 42.dp else 38.dp)
                                 Column(Modifier.weight(1f)) {
                                     Text(v.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                                         maxLines = if (active) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis)
@@ -329,11 +336,11 @@ private fun MapLayer(d: VenueDesk, model: JournalModel, city: Footprint?, panelI
                                         Text(p.address, fontSize = 12.sp, color = colors.muted)
                                 }
                                 IconButton({ model.cinema(v.key) }, Modifier.testTag("visit-${v.ids.first()}")
-                                    .semantics { contentDescription = "${v.name}详情" }) {
+                                    .semantics { contentDescription = "${v.name}详情" }, shape = iconButtonShape) {
                                     Chevron(colors.muted, Modifier.size(12.dp))
                                 }
                             }
-                            HorizontalDivider(color = colors.line)
+                            EmbossedDivider(if (colors.isCinema) Modifier.padding(cinemaVenueDivider) else Modifier, color = colors.line)
                         }
                         item { SourceLink() }
                     }
@@ -408,9 +415,9 @@ fun ColumnScope.LocationPage(v: Venue, city: CinemaPoint?, model: JournalModel, 
         Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("点按地图落点，或输入 WGS‑84 坐标。轮廓图只显示大致位置。", color = colors.muted, fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(lat, { lat = it }, Modifier.weight(1f).testTag("latitude"), label = { Text("纬度") },
+                JournalTextField(lat, { lat = it }, Modifier.weight(1f).testTag("latitude"), label = { Text("纬度") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
-                OutlinedTextField(lon, { lon = it }, Modifier.weight(1f).testTag("longitude"), label = { Text("经度") },
+                JournalTextField(lon, { lon = it }, Modifier.weight(1f).testTag("longitude"), label = { Text("经度") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
             }
             if (raw != null && raw != adjusted) {
@@ -421,7 +428,7 @@ fun ColumnScope.LocationPage(v: Venue, city: CinemaPoint?, model: JournalModel, 
                 }
                 if (source && point != null) Text("将保存至 ${coordinate(point.latitude)}, ${coordinate(point.longitude)}", fontSize = 12.sp, color = colors.accent)
             }
-            OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth().testTag("venueAddress"),
+            JournalTextField(address, { address = it }, Modifier.fillMaxWidth().testTag("venueAddress"),
                 label = { Text("地址（可选）") }, singleLine = true)
         }
         QueryField(query, "搜索影院或街道", "placeQuery", { query = it }, submit = { request++ })
@@ -435,13 +442,13 @@ fun ColumnScope.LocationPage(v: Venue, city: CinemaPoint?, model: JournalModel, 
         SourceLink()
     }
     Row(Modifier.navigationBarsPadding().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (v.correction != null) TextButton({ confirm = true }, Modifier.testTag("resetPlace")) { Text("恢复自动") }
-        Button({ model.correctLocation(v, point) }, Modifier.weight(1f).testTag("savePlace").heightIn(min = 46.dp),
+        if (v.correction != null) JournalTextButton({ confirm = true }, Modifier.testTag("resetPlace")) { Text("恢复自动") }
+        JournalButton({ model.correctLocation(v, point) }, Modifier.weight(1f).testTag("savePlace").heightIn(min = 46.dp),
             enabled = !busy && point != null && point != v.correction) { Text("保存位置") }
     }
     if (confirm) JournalAlert(onDismissRequest = { confirm = false }, title = { Text("恢复自动匹配？") },
         text = { Text("将清除这家影院的手动校正，并同步到其他设备。") },
-        confirmButton = { TextButton({ confirm = false; model.correctLocation(v, null) },
+        confirmButton = { JournalTextButton({ confirm = false; model.correctLocation(v, null) },
             Modifier.testTag("confirmReset")) { Text("恢复自动") } },
-        dismissButton = { TextButton({ confirm = false }) { Text("取消") } })
+        dismissButton = { JournalTextButton({ confirm = false }) { Text("取消") } })
 }

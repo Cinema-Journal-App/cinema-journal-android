@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -28,11 +29,20 @@ import java.util.Locale
 
 @Composable
 private fun FieldGroup(title: String, body: @Composable ColumnScope.() -> Unit) {
-    Text(title, Modifier.padding(start = 20.dp, top = 26.dp, bottom = 8.dp), color = colors.muted,
+    Text(title, Modifier.padding(if (colors.isCinema) cinemaSectionPadding
+        else PaddingValues(start = 20.dp, top = 26.dp, bottom = 8.dp)), color = colors.muted,
         fontWeight = FontWeight.Medium, fontSize = 15.sp)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface)
-        .padding(horizontal = 19.dp), content = body)
+    Column(Modifier.fillMaxWidth().journalCard(colors.cardShape(24.dp))
+        .padding(if (colors.isCinema) PaddingValues(16.dp, 8.dp) else PaddingValues(horizontal = 19.dp)), content = body)
 }
+
+private val entryChipPadding @Composable get() =
+    if (colors.isCinema) PaddingValues(start = 76.dp, top = 4.dp, bottom = 10.dp)
+    else PaddingValues(start = 68.dp, bottom = 12.dp)
+
+@Composable
+private fun entryChip() = if (colors.isCinema) Modifier.cinemaKey(false)
+    else Modifier.clip(CircleShape).background(colors.ink.copy(.06f))
 
 @Composable
 private fun Entry(
@@ -40,10 +50,14 @@ private fun Entry(
     singleLine: Boolean = true, amount: Boolean = false, suggestions: List<String> = emptyList(),
     change: (String) -> Unit
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (colors.isCinema) 8.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
             if (label.isNotEmpty()) Text(label, Modifier.width(68.dp), color = colors.muted, fontSize = 16.sp)
-            BasicTextField(text, onValueChange = change, modifier = Modifier.weight(1f).padding(vertical = 11.dp)
+            BasicTextField(text, onValueChange = change, modifier = Modifier.weight(1f)
+                .then(if (colors.isCinema) Modifier.padding(vertical = 6.dp).onFocusChanged { focused = it.isFocused }.recessedWell(rowShape, focused)
+                    .padding(12.dp, 10.dp) else Modifier.padding(vertical = 11.dp))
                 .semantics { contentDescription = label.ifEmpty { "片名" } }.testTag(tag),
                 singleLine = singleLine, minLines = 1,
                 textStyle = TextStyle(fontSize = if (tag == "title") 20.sp else 16.sp, color = colors.ink,
@@ -68,10 +82,10 @@ private fun Entry(
                 else suggestions.filter { it.contains(query, ignoreCase = true) }.take(8)
             }
             if (choices.isNotEmpty()) key(choices) {
-                Row(Modifier.padding(start = 68.dp, bottom = 12.dp).horizontalScroll(rememberScrollState()),
+                Row(Modifier.padding(entryChipPadding).horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     for (choice in choices) {
-                        Text(choice, Modifier.clip(CircleShape).background(colors.ink.copy(.06f)).clickable { change(choice) }
+                        Text(choice, entryChip().clickable { change(choice) }
                             .padding(horizontal = 11.dp, vertical = 6.dp), color = colors.ink, fontSize = colors.chip, maxLines = 1)
                     }
                 }
@@ -82,7 +96,7 @@ private fun Entry(
 
 @Composable
 private fun Choices(items: List<String>, current: String, choose: (String) -> Unit) {
-    Row(Modifier.padding(start = 68.dp, bottom = 12.dp).horizontalScroll(rememberScrollState()),
+    Row(Modifier.padding(entryChipPadding).horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         for (choice in items) {
             val active = choice == current.trim()
@@ -93,10 +107,11 @@ private fun Choices(items: List<String>, current: String, choose: (String) -> Un
                 "IMAX GT" -> "IMAX GT 激光"
                 else -> choice
             }
-            Text(label, Modifier.clip(CircleShape).semantics { selected = active }
-                .background(if (active) colors.accent.copy(alpha = .13f) else colors.ink.copy(.06f))
+            Text(label, Modifier.clip(chipShape).semantics { selected = active }
+                .then(if (colors.isCinema) Modifier.cinemaKey(active)
+                    else Modifier.background(if (active) colors.accent.copy(alpha = .13f) else colors.ink.copy(.06f)))
                 .clickable { choose(choice) }.padding(horizontal = 10.dp, vertical = 6.dp),
-                color = if (active) colors.accent else colors.ink, fontSize = colors.chip)
+                color = if (active && colors.isCinema) Color.White else if (active) colors.accent else colors.ink, fontSize = colors.chip)
         }
     }
 }
@@ -124,13 +139,13 @@ private fun DateFields(date: String, onChange: (String) -> Unit) {
             TicketMarkFor("date")
         }
         Text(if (unknown) "${year}年${month}月" else "${year}年${month}月${currentDay}日",
-            Modifier.clip(CircleShape).background(colors.ink.copy(.06f)).clickable {
+            entryChip().clickable {
                 DatePickerDialog(context, theme, { _, y, m, d -> update(y,m+1,d,unknown) }, year, month-1, currentDay)
                     .showWithBackPreview(reduced)
             }.padding(horizontal = 12.dp, vertical = 6.dp).testTag("date"),
             fontSize = 16.sp, color = colors.ink)
     }
-    HorizontalDivider(color = colors.line)
+    EmbossedDivider(color = colors.line)
     Row(Modifier.heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("只记得是哪个月", Modifier.weight(1f), fontSize = 16.sp, color = colors.ink)
         Switch(unknown, onCheckedChange = { update(year,month,currentDay,it) }, modifier = Modifier.testTag("monthOnly"))
@@ -177,9 +192,9 @@ fun Editor(ui: JournalState, model: JournalModel) {
             title.requestFocus()
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.paper), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().cinemaCanvas(), horizontalAlignment = Alignment.CenterHorizontally) {
         JournalBar(title = if (editor.before != null) "补全记录" else if (adding) "新增记录" else "编辑记录") {
-            BarAction("取消", Modifier.align(Alignment.CenterStart).testTag("cancel"), !ui.busy, model::back)
+            BarAction("取消", Modifier.align(Alignment.CenterStart).testTag("cancel"), !ui.busy, primary = false, onClick = model::back)
             BarAction(if (editor.id.isEmpty()) "添加" else "保存",
                 Modifier.align(Alignment.CenterEnd).testTag("save"), enabled) { save(false) }
         }
@@ -207,13 +222,13 @@ fun Editor(ui: JournalState, model: JournalModel) {
                     val region = if (auto) data.regionByCinema[name.trim()].orEmpty() else draft.region
                     model.revise(draft.copy(cinema = name, region = region))
                 }
-                HorizontalDivider(color = colors.line)
+                EmbossedDivider(color = colors.line)
                 Entry("hall","影厅",draft.hall,"杜比视界·全景声厅", Modifier.field(hall, seat), suggestions = data.halls(draft)) {
                     model.revise(draft.copy(hall = it))
                 }
-                HorizontalDivider(color = colors.line)
+                EmbossedDivider(color = colors.line)
                 Entry("seat","座位",draft.seat,"5排13座", Modifier.field(seat, region)) { model.revise(draft.copy(seat = it)) }
-                HorizontalDivider(color = colors.line)
+                EmbossedDivider(color = colors.line)
                 Entry("region","地区",draft.region,"去过的影院会自动带出", Modifier.field(region, price), suggestions = data.regions) { model.revise(draft.copy(region = it)) }
             }
             FieldGroup("特效厅与制式") {
@@ -221,7 +236,7 @@ fun Editor(ui: JournalState, model: JournalModel) {
                 Choices(listOf("普通厅") + options.specialHalls, draft.special.ifEmpty { "普通厅" }) {
                     model.revise(draft.copy(special = if (it == "普通厅") "" else it))
                 }
-                HorizontalDivider(color = colors.line)
+                EmbossedDivider(color = colors.line)
                 Entry("format","制式",draft.format,"选择或手动输入", Modifier.field(format, price)) { model.revise(draft.copy(format = it)) }
                 Choices(options.formats, draft.format) { model.revise(draft.copy(format = it)) }
             }
@@ -231,7 +246,7 @@ fun Editor(ui: JournalState, model: JournalModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Entry("price","票价",draft.priceText,"留空表示未知", Modifier.weight(1f).field(price, note), amount = true) { model.revise(draft.copy(priceText = it)) }
                     JournalMenu(anchor = { open ->
-                        TextButton(open, Modifier.testTag("currency")) {
+                        JournalTextButton(open, Modifier.testTag("currency")) {
                             Text(draft.currency)
                             Icon(Icons.Default.ArrowDropDown, "选择币种")
                         }
@@ -244,13 +259,14 @@ fun Editor(ui: JournalState, model: JournalModel) {
                         }
                     }
                 }
-                HorizontalDivider(color = colors.line)
+                EmbossedDivider(color = colors.line)
                 Entry("note","备注",draft.note,"点映 / 路演 / 配音版本…", Modifier.focusRequester(note), singleLine = false) { model.revise(draft.copy(note = it)) }
             }
             if (adding) {
                 Spacer(Modifier.height(22.dp))
                 OutlinedButton({ save(true) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("saveNext"), enabled = enabled) {
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("saveNext"), enabled = enabled,
+                    shape = if (colors.isCinema) rowShape else ButtonDefaults.outlinedShape) {
                     Icon(Icons.Default.Add, null)
                     Text("保存并记下一张")
                 }
@@ -268,24 +284,27 @@ fun Editor(ui: JournalState, model: JournalModel) {
                 }
             },
             confirmButton = {
-                TextButton({ request.decision.complete(true) }, Modifier.testTag("sendTicket")) { Text("同意并发送") }
+                JournalTextButton({ request.decision.complete(true) }, Modifier.testTag("sendTicket")) { Text("同意并发送") }
             },
             dismissButton = {
-                TextButton({ request.decision.complete(false) }, Modifier.testTag("localTicket")) { Text("仅本机识别") }
+                JournalTextButton({ request.decision.complete(false) }, Modifier.testTag("localTicket")) { Text("仅本机识别") }
             }
         )
     }
     if (editor.ticket.pendingId != null) {
-        AlertDialog(onDismissRequest = {}, title = { Text("记录已保存") },
+        val shape = if (colors.isCinema) RoundedCornerShape(colors.card) else AlertDialogDefaults.shape
+        AlertDialog(onDismissRequest = {}, title = { Text("记录已保存") }, shape = shape,
+            modifier = Modifier.tactileSurface(colors.cinema.surface, shape, elevation = 3.5.dp),
+            containerColor = if (colors.isCinema) Color.Transparent else AlertDialogDefaults.containerColor,
             text = { Text("票根原图未能${if (editor.ticket.remove) "移除" else "写入"}。请检查可用空间，重试只处理原图。") },
-            confirmButton = { TextButton({ model.retryPhoto(false) }, Modifier.testTag("retryPhoto"), enabled = !ui.busy) { Text("重试原图") } },
-            dismissButton = { TextButton({ model.retryPhoto(true) }, Modifier.testTag("skipPhoto"), enabled = !ui.busy) { Text("跳过") } })
+            confirmButton = { JournalTextButton({ model.retryPhoto(false) }, Modifier.testTag("retryPhoto"), enabled = !ui.busy) { Text("重试原图") } },
+            dismissButton = { JournalTextButton({ model.retryPhoto(true) }, Modifier.testTag("skipPhoto"), enabled = !ui.busy) { Text("跳过") } })
     }
     editor.duplicate?.let { existing ->
         JournalAlert(onDismissRequest = model::dismissDuplicate, title = { Text("同一天看过这部电影") },
             text = { Text("已有《${existing.title}》在 ${existing.date}（${existing.cinema.ifBlank { "未填写影院" }}）的记录。如果是同一天又看了一场，可以继续添加。") },
-            confirmButton = { TextButton({ model.save(editor.keepOpen,true) },Modifier.testTag("addAnyway")) { Text("仍要添加") } },
-            dismissButton = { TextButton(model::dismissDuplicate) { Text("返回修改") } })
+            confirmButton = { JournalTextButton({ model.save(editor.keepOpen,true) },Modifier.testTag("addAnyway")) { Text("仍要添加") } },
+            dismissButton = { JournalTextButton(model::dismissDuplicate) { Text("返回修改") } })
     }
 }
 
@@ -302,7 +321,7 @@ private fun TicketColumns(image: android.graphics.Bitmap?, scroll: ScrollState, 
             if (side) {
                 Column(Modifier.weight(.87f).padding(top = 14.dp, end = 20.dp, bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    ZoomTicket(image, Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(colors.card)).background(colors.surface))
+                    ZoomTicket(image, Modifier.weight(1f).fillMaxWidth().journalCard(RoundedCornerShape(colors.card)))
                     Text("票根原图 · 双击或双指缩放", color = colors.muted, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
                 }
             }

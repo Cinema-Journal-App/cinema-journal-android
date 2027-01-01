@@ -32,7 +32,8 @@ internal const val pullRange = .65f
 internal val landingCurve = CubicBezierEasing(.30f, .12f, .32f, 1f)
 
 data class SourcePoster(
-    val rect: Rect, val cornerPx: Float, val token: Any, val endCornerPx: Float = cornerPx
+    val rect: Rect, val cornerPx: Float, val token: Any, val endCornerPx: Float = cornerPx,
+    val ticket: Boolean = endCornerPx == 0f
 )
 
 class DetailExitRegistry {
@@ -124,7 +125,7 @@ fun detailPageFrame(
         val ty = cWin.y - (pageOriginInWindow.y + dCenterLocal.y)
         val intro = (p * 5f).coerceIn(0f, 1f)
         val localCorner = lerpF(cornerStartPx * intro, target.cornerPx / s, a)
-        val ticket = if (target.endCornerPx == 0f && a > 0f) {
+        val ticket = if (target.ticket && a > 0f) {
             val half = Offset(posterLocal.width, posterLocal.height) * (dragScale / 2f)
             val start = dCenterLocal + follow
             androidx.compose.ui.geometry.lerp(Rect(start - half, start + half), targetRect.translate(-pageOriginInWindow), a)
@@ -217,7 +218,7 @@ fun sourcePosterWindowKey(page: Page, id: String, featuredHero: Boolean): String
     "${page.name}-$id-$featuredHero"
 
 /** 来源列表缩略图的位置登记与接合前隐藏；只隐藏海报本身，文字与列表位置保持不动。 */
-fun Modifier.sourcePosterSlot(key: String, cornerPx: Float, endCornerPx: Float): Modifier = composed {
+fun Modifier.sourcePosterSlot(key: String, cornerPx: Float, endCornerPx: Float, ticket: Boolean = endCornerPx == 0f): Modifier = composed {
     val registry = LocalDetailExit.current ?: return@composed Modifier
     val token = remember { Any() }
     DisposableEffect(key, registry) {
@@ -226,7 +227,7 @@ fun Modifier.sourcePosterSlot(key: String, cornerPx: Float, endCornerPx: Float):
     this
         .onGloballyPositioned { coords ->
             // 复用列表行后，单取原点可能漏掉行间距。取完整边界，屏幕边缘的半张封面也保留原尺寸。
-            if (coords.isAttached) registry.sources[key] = SourcePoster(coords.boundsInWindow(clipBounds = false), cornerPx, token, endCornerPx)
+            if (coords.isAttached) registry.sources[key] = SourcePoster(coords.boundsInWindow(clipBounds = false), cornerPx, token, endCornerPx, ticket)
         }
         .graphicsLayer { alpha = if (registry.hiddenSourceKey == key) 0f else 1f }
 }

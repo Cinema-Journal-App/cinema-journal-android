@@ -54,6 +54,74 @@ class JournalTest {
     private fun click(tag: String) = shown(tag).performClick()
     private fun records() = JSONObject(snapshot.readText()).getJSONArray("records")
 
+    @Test fun cinemaShortcutsSupportBothTapAndDrag() {
+        prefs.edit().putString("themeStyle", "cinema").commit()
+        launch(sample)
+        val add = shown("add")
+        add.performTouchInput { longClick() }
+        for (tag in listOf("quickAlbum", "quickCamera", "quickManual")) shown(tag).assertIsDisplayed()
+        shown("feed").performTouchInput { click(center) }
+        gone("quickManual")
+        add.performTouchInput { longClick() }
+        shown("quickManual").performTouchInput { click() }
+        shown("title").assertIsDisplayed()
+        click("cancel")
+        gone("title")
+        shown("add").performTouchInput {
+            down(center)
+            moveTo(center - Offset(0f, height * 1.9f))
+            up()
+        }
+        shown("title").assertIsDisplayed()
+        gone("quickManual")
+    }
+
+    @Test fun cinemaDetailCentersCounterAndBottomActions() {
+        prefs.edit().putString("themeStyle", "cinema").commit()
+        launch(sample)
+        click("film-p02")
+        shown("pageNumber").assertTextEquals("2 / 36")
+        compose.waitForIdle()
+        fun bounds(tag: String) = shown(tag).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val page = bounds("details")
+        assertEquals(page.center.x, bounds("pageNumberPill").center.x, 1f)
+        val play = bounds("playCurrent")
+        val share = bounds("share")
+        val edit = bounds("edit")
+        assertEquals(page.center.x, share.center.x, 1f)
+        assertTrue(play.right < share.left && share.right < edit.left)
+        assertTrue(share.top > page.center.y)
+        assertEquals(play.top, share.top, 1f)
+        assertEquals(edit.top, share.top, 1f)
+    }
+
+    @Test fun cinemaWordmarkReturnsToTopWithoutOpeningAFilm() {
+        prefs.edit().putString("themeStyle", "cinema").commit()
+        launch(sample)
+        val feed = shown("feed")
+        scenario!!.onActivity { activity ->
+            val host = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+            host.updateLayoutParams { width = (280 * host.resources.displayMetrics.density).toInt() }
+        }
+        compose.waitForIdle()
+        val top = shown("titles").fetchSemanticsNode().boundsInRoot.top
+        feed.performScrollToIndex(4)
+        val logo = compose.onNodeWithText("CINEMA\nJOURNAL")
+        val bounds = logo.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertTrue(bounds.left >= shown("stats").fetchSemanticsNode().boundsInRoot.right)
+        assertTrue(bounds.right <= shown("search").fetchSemanticsNode().boundsInRoot.left)
+        logo.performTouchInput { click() }
+        compose.waitForIdle()
+        assertEquals(top, shown("titles").fetchSemanticsNode().boundsInRoot.top, 1f)
+        compose.onNodeWithTag("detailPoster").assertDoesNotExist()
+
+        shown("homeSync").performTouchInput { longClick() }
+        shown("panelDone").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回").performTouchInput { click() }
+        shown("stats").performTouchInput { click() }
+        shown("statsBody-0").assertIsDisplayed()
+    }
+
     @Test fun appearanceMenuRetainsSelectionAndOpensSettings() {
         launch(sample)
         click("more")

@@ -6,7 +6,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -278,7 +277,7 @@ private fun WallTiles(
                     scaleX = lens.scale
                     scaleY = lens.scale
                     alpha = lens.alpha
-                }.clip(RoundedCornerShape(width * .08f)).testTag("wall-${film.id}")
+                }.clip(RoundedCornerShape(if (colors.isCinema) colors.posterRadius else width * .08f)).testTag("wall-${film.id}")
                     .clickable(onClickLabel = "查看票根") {
                         camera.stop()
                         inspect(film, camera.project(i))
@@ -290,7 +289,7 @@ private fun WallTiles(
                     // 海报墙单卡最大约 132 dp，统一使用 342 档位，避免经过中心时反复切换尺寸并挤占内存缓存。
                     Poster(film, Modifier.fillMaxSize(), width * .08f, 0.dp, 342)
                     if (film.upcoming) Text("待看", Modifier.align(Alignment.TopEnd).padding(4.dp)
-                        .background(colors.amber, CircleShape).padding(horizontal = 5.dp, vertical = 2.dp),
+                        .background(colors.amber, chipShape).padding(horizontal = 5.dp, vertical = 2.dp),
                         color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp)
                 }
             }
@@ -420,7 +419,7 @@ private fun BoxScope.WallTicket(
         cameraDistance = 15f
         rotationY = if (reduced) 0f else flip - if (flip >= 90f) 180f else 0f
         alpha = progress + remaining * (origin?.alpha ?: 1f)
-    }.clip(RoundedCornerShape(card * .05f))
+    }.clip(if (colors.isCinema && flip < 90f) rowShape else colors.cardShape(card * .05f))
         .clickable(interactionSource = null, indication = null, onClickLabel = "翻回海报", onClick = dismiss)) {
         if (flip >= 90f) TicketBack(film, card, cover = true)
         else Poster(film, Modifier.fillMaxSize(), card * .08f, 0.dp, 500)
@@ -441,8 +440,8 @@ internal fun CoverButton(
     tag: String, label: String, onClick: () -> Unit, stub: Boolean = false, icon: @Composable () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
-    val surface = if (stub) Modifier.clip(CircleShape).background(Color.White.copy(.13f))
-        else Modifier.frostedSurface(FrostKind.DarkStage, CircleShape)
+    val surface = if (stub) Modifier.clip(chipShape).background(Color.White.copy(.13f))
+        else Modifier.frostedSurface(FrostKind.DarkStage, chipShape)
     Box(Modifier.size(48.dp).testTag(tag).semantics { contentDescription = label }
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
         .padding(6.dp).then(surface).indication(interaction, ripple(bounded = false, color = Color.White)),

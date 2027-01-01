@@ -38,6 +38,13 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".research"
+            versionNameSuffix = "-cinema"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
         create("benchmark") {
             initWith(getByName("release"))
             applicationIdSuffix = ".benchmark"
@@ -56,7 +63,7 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    for (variant in listOf("debug", "release", "benchmark")) {
+    for (variant in listOf("debug", "release", "preview", "benchmark")) {
         sourceSets.getByName(variant).kotlin.directories.add("src/online/kotlin")
     }
     sourceSets.getByName("benchmark").assets.directories.add(layout.buildDirectory.dir("benchmarkAssets").get().asFile.absolutePath)
@@ -70,6 +77,12 @@ android {
         add(core.resolve("docs/p1").absolutePath)
         add(core.resolve("docs/p1.1/controls").absolutePath)
         add(core.resolve("fixtures").absolutePath)
+    }
+}
+
+androidComponents {
+    beforeVariants(selector().withBuildType("debug")) {
+        it.hostTests.getValue(com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE).enable = true
     }
 }
 
@@ -99,6 +112,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.5.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     androidTestImplementation(bom)
     androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

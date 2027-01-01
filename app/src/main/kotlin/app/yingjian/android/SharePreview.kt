@@ -131,7 +131,7 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
         } catch (_: Exception) { failed = true }
     }
     val card = preview
-    Column(Modifier.fillMaxSize().background(colors.paper).testTag("preview"), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().cinemaCanvas().testTag("preview"), horizontalAlignment = Alignment.CenterHorizontally) {
         JournalBar(title = if (annual) "$year 年度报告" else "分享票根") {
             BarAction("完成", Modifier.align(Alignment.CenterEnd).testTag("shareDone"), onClick = model::back)
         }
@@ -141,7 +141,8 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
             Switch(listOf("深色", "纸质"), if (dark) 0 else 1, "style") { chosenDark = it == 0 }
             if (!annual) Switch(listOf("竖版", "横版"), layout.ordinal, "layout") { layout = CardLayout.entries[it] }
             else JournalMenu(anchor = { open ->
-                Row(Modifier.testTag("pickYear").clip(CircleShape).background(colors.surface)
+                Row(Modifier.testTag("pickYear").then(if (colors.isCinema) Modifier.cinemaKey(false)
+                    else Modifier.clip(CircleShape).background(colors.surface))
                     .clickable { open() }.padding(horizontal = 14.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Text("$year 年", fontSize = 13.sp, lineHeight = 16.sp, color = colors.ink, fontWeight = FontWeight.SemiBold)
@@ -154,29 +155,32 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
                 }
             }
         }
-        HorizontalDivider(color = colors.line)
+        EmbossedDivider(color = colors.line)
         Box(Modifier.fillMaxWidth().weight(1f).background(colors.ink.copy(.05f)), contentAlignment = Alignment.Center) {
             when {
-                failed -> TextButton({ retry++ }) { Text("暂时无法生成，点此重试") }
+                failed -> JournalTextButton({ retry++ }) { Text("暂时无法生成，点此重试") }
                 card == null -> Box(
-                    Modifier.size(96.dp).frostedSurface(FrostKind.ThinPaper, CircleShape, forceTintOnly = true),
+                    Modifier.size(96.dp).frostedSurface(FrostKind.ThinPaper, if (colors.isCinema) RoundedCornerShape(colors.card) else CircleShape, forceTintOnly = true),
                     contentAlignment = Alignment.Center
                 ) { CircularProgressIndicator(color = colors.accent, strokeWidth = 3.dp) }
                 else -> key(layout, year) {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
+                        val ratio = card.image.width.toFloat() / card.image.height
+                        val frame = if (colors.isCinema) Modifier.journalCard(RoundedCornerShape(colors.card))
+                            .padding(7.dp).clip(RoundedCornerShape(7.dp)).aspectRatio(ratio)
+                        else Modifier.aspectRatio(ratio).shadow(11.dp, colors.cardShape(16.dp))
                         Image(card.image.asImageBitmap(), if (annual) "$year 年度观影报告" else "${selected?.film?.record?.title} 票根",
                             Modifier.widthIn(max = if (layout == CardLayout.Landscape) 720.dp else 460.dp)
-                                .fillMaxWidth().aspectRatio(card.image.width.toFloat() / card.image.height)
-                                .shadow(11.dp, RoundedCornerShape(16.dp)).testTag("rendered"), contentScale = ContentScale.FillWidth)
+                                .fillMaxWidth().then(frame).testTag("rendered"), contentScale = ContentScale.FillWidth)
                     }
                 }
             }
         }
-        HorizontalDivider(color = colors.line)
+        EmbossedDivider(color = colors.line)
         Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().navigationBarsPadding().padding(16.dp, 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val modern = Build.VERSION.SDK_INT >= 29
-            FilledTonalButton({
+            JournalButton({
                 if (card != null) {
                     if (modern) save(card.file) else {
                         pending = card.file.path
@@ -184,19 +188,19 @@ fun SharePreview(ui: JournalState, model: JournalModel) {
                     }
                 }
             }, Modifier.weight(1f).heightIn(min = 50.dp).testTag("saveImage"), enabled = card != null && !saving,
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surface, contentColor = colors.ink),
-                contentPadding = PaddingValues(6.dp), shape = RoundedCornerShape(15.dp)) {
+                secondary = true, buttonColors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.surface, contentColor = colors.ink),
+                contentPadding = PaddingValues(6.dp), shape = colors.cardShape(15.dp)) {
                 JournalImage("action_save", "", Modifier.size(18.dp), LocalContentColor.current)
                 Spacer(Modifier.width(6.dp))
                 Text(if (saving) "正在保存…" else if (modern) "保存到相册" else "另存为图片",
                     fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             }
-            Button({
+            JournalButton({
                 if (card != null) runCatching {
                     context.startActivity(Intent.createChooser(shareImage(context, card.file), "分享图片"))
                 }.onFailure { message("未找到分享应用") }
             }, Modifier.weight(1f).heightIn(min = 50.dp).testTag("sendImage"), enabled = card != null,
-                contentPadding = PaddingValues(6.dp), shape = RoundedCornerShape(15.dp)) {
+                contentPadding = PaddingValues(6.dp), shape = colors.cardShape(15.dp)) {
                 JournalImage("action_share", "", Modifier.size(18.dp), LocalContentColor.current)
                 Spacer(Modifier.width(6.dp))
                 Text("分享图片", fontWeight = FontWeight.Bold, fontSize = 15.sp)

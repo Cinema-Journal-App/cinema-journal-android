@@ -27,13 +27,14 @@ internal fun ticketMotion(page: Page, motion: DetailMotion?, detail: Browsing?, 
 internal fun Modifier.posterFlight(
     id: String,
     featured: Boolean = false,
-    sourceCorner: Dp = 10.dp,
-    endCorner: Dp = sourceCorner
+    sourceCorner: Dp = colors.posterRadius,
+    endCorner: Dp = sourceCorner,
+    ticket: Boolean = false
 ): Modifier {
     val motion = LocalTicketMotion.current ?: return this
     val key = sourcePosterWindowKey(motion.page, id, featured)
     return with(LocalDensity.current) {
-        this@posterFlight.sourcePosterSlot(key, sourceCorner.toPx(), endCorner.toPx())
+        this@posterFlight.sourcePosterSlot(key, sourceCorner.toPx(), endCorner.toPx(), ticket)
     }
 }
 

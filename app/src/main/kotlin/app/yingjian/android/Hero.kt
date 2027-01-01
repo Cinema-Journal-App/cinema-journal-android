@@ -39,7 +39,7 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
     val press = remember { MutableInteractionSource() }
     val holding by press.collectIsPressedAsState()
     val dragging by pager.interactionSource.collectIsDraggedAsState()
-    val shape = RoundedCornerShape(if (wide) 24.dp else 22.dp)
+    val shape = colors.cardShape(if (wide) 24.dp else 22.dp)
     val h = (if (wide) 320.dp else if (narrow) 150.dp else 214.dp) + 110.dp * (LocalDensity.current.fontScale - 1).coerceAtLeast(0f)
     LaunchedEffect(shelf.seed) {
         if (shelf.seed != 0L) pager.scrollToPage(0)
@@ -62,7 +62,8 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
             if (next == 0) pager.scrollToPage(next) else pager.animateScrollToPage(next)
         }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = if (narrow) 10.dp else 16.dp).height(h).shadow(18.dp, shape).clip(shape)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = if (narrow) 10.dp else 16.dp)
+        .then(if (colors.isCinema) Modifier.journalCard(shape) else Modifier.shadow(18.dp, shape).clip(shape)).height(h)) {
         val compact = !wide && maxWidth < 332.dp * LocalDensity.current.fontScale
         HorizontalPager(state = pager, key = { slides[it].id }, modifier = Modifier.fillMaxSize()) { page ->
             val slide = slides[page]
@@ -118,8 +119,8 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
             }
         }
         if (slides.size > 1 || library.canShuffle) {
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp).clip(CircleShape)
-                .background(Color.Black.copy(alpha = .32f)).height(28.dp).padding(horizontal = 9.dp),
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)
+                .then(if (colors.isCinema) Modifier else Modifier.clip(CircleShape).background(Color.Black.copy(alpha = .32f))).height(28.dp).padding(horizontal = 9.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 slides.forEachIndexed { i, slide ->
                     val current = pager.currentPage == i
@@ -130,9 +131,15 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
                             scope.launch { if (mutedMotion) pager.scrollToPage(i) else pager.animateScrollToPage(i) }
                         },
                         contentAlignment = Alignment.Center) {
-                        Spacer(Modifier.size(if (current) 33.dp else 15.dp, 15.dp).clip(CircleShape)
+                        Spacer(Modifier.size(if (current) 33.dp else 15.dp, 15.dp).clip(chipShape)
                             .indication(interaction, ripple(bounded = false, color = Color.White)))
-                        Box(Modifier.size(if (current) 27.dp else 6.dp, 6.dp).clip(CircleShape)
+                        if (colors.isCinema) {
+                            val orange = colors.amber
+                            Spacer(Modifier.size(if (current) 29.dp else 11.dp, 2.5.dp)
+                                .background(Color.White.copy(.56f)).drawBehind {
+                                    if (current) drawRect(orange, size = size.copy(width = size.width * progress))
+                                })
+                        } else Box(Modifier.size(if (current) 27.dp else 6.dp, 6.dp).clip(CircleShape)
                             .background(Color.White.copy(alpha = if (current) .3f else .45f))
                             .drawBehind {
                                 if (current) drawRoundRect(Color.White, size = size.copy(width = size.width * progress),
@@ -142,7 +149,7 @@ fun Hero(shelf: Shelf, wide: Boolean, mutedMotion: Boolean, model: JournalModel,
                 }
                 if (library.canShuffle) {
                     Spacer(Modifier.padding(start = 4.dp).width(1.dp).height(11.dp).background(Color.White.copy(alpha = .28f)))
-                    Box(Modifier.fillMaxHeight().padding(start = 4.dp).width(25.dp).clip(CircleShape)
+                    Box(Modifier.fillMaxHeight().padding(start = 4.dp).width(25.dp).clip(chipShape)
                         .clickable(interactionSource = null, indication = ripple(color = Color.White)) { model.refresh(true) },
                         contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.Refresh, "换一批推荐", tint = Color.White, modifier = Modifier.size(16.dp))

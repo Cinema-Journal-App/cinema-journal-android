@@ -6,7 +6,6 @@ import androidx.camera.view.LifecycleCameraController
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
@@ -71,12 +70,12 @@ internal fun TicketCamera(close: () -> Unit, captured: (File) -> Unit, failed: (
                 controller = camera
             } }, Modifier.weight(1f).fillMaxWidth().testTag("cameraPreview"))
             Box(Modifier.fillMaxWidth().height(112.dp), contentAlignment = Alignment.Center) {
-                TextButton(close, Modifier.align(Alignment.CenterStart).padding(start = 12.dp), enabled = !shooting,
+                JournalTextButton(close, Modifier.align(Alignment.CenterStart).padding(start = 12.dp), enabled = !shooting,
                     colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
                     Text("取消")
                 }
-                Box(Modifier.size(76.dp).border(3.dp, Color.White, CircleShape).padding(6.dp)
-                    .clip(CircleShape).background(if (ready && !shooting) Color.White else Color.Gray)
+                Box(Modifier.size(76.dp).border(3.dp, Color.White, chipShape).padding(6.dp)
+                    .clip(chipShape).background(if (ready && !shooting) Color.White else Color.Gray)
                     .semantics { contentDescription = "拍摄" }.testTag("shutter")
                     .clickable(interactionSource = null, indication = ripple(color = Color.Black), enabled = ready && !shooting) { shoot() })
             }

@@ -1,6 +1,7 @@
 package app.yingjian.android
 
 import android.graphics.Typeface
+import kotlin.math.roundToInt
 import androidx.core.graphics.withTranslation
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -29,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.shadow.Shadow as DropShadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
@@ -38,17 +41,37 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 
+internal fun Modifier.cinemaPosterShadow(shadow: Dp, dark: Boolean): Modifier {
+    if (shadow <= 0.dp) return this
+    val ambient = (shadow + 6.dp).coerceAtMost(32.dp)
+    val down = (shadow * .46f).coerceIn(4.dp, 13.dp)
+    val contact = (shadow * .35f).coerceIn(2.dp, 6.dp)
+    val contactDown = (shadow * .20f).coerceIn(1.5.dp, 4.5.dp)
+    return this
+        .dropShadow(RectangleShape, DropShadow(ambient, Color.Black.copy(if (dark) .58f else .32f), offset = DpOffset(0.dp, down)))
+        .dropShadow(RectangleShape, DropShadow(contact, Color.Black.copy(if (dark) .48f else .24f), offset = DpOffset(0.dp, contactDown)))
+}
+
 @Composable
 fun Poster(
-    film: Film, modifier: Modifier, radius: Dp = 10.dp, shadow: Dp = 6.dp,
+    film: Film, modifier: Modifier, radius: Dp = colors.posterRadius, shadow: Dp = 6.dp,
     size: Int = 342, surface: Modifier = Modifier
 ) {
     val path = film.poster?.poster
     val loaded = rememberCoverLoad(path, size)
-    val shape = RoundedCornerShape(radius)
-    val cover = modifier.shadow(shadow, shape, clip = true)
+    val realPrint = colors.isCinema
+    val shape = if (realPrint) RectangleShape else RoundedCornerShape(radius)
+    val depth = when {
+        realPrint -> Modifier.cinemaPosterShadow(shadow, colors.dark).clip(shape)
+        else -> Modifier.shadow(shadow, shape, clip = true)
+    }
+    val cover = modifier.then(depth)
         .background(Brush.verticalGradient(listOf(hex(film.topColor), hex(film.bottomColor))))
-        .border(.6.dp, Color.White.copy(alpha = .12f), shape)
+        .then(when {
+            realPrint && shadow == 0.dp -> Modifier
+            realPrint -> Modifier.border(.5.dp, if (colors.dark) Color.White.copy(.14f) else Color.Black.copy(.13f), shape)
+            else -> Modifier.border(.6.dp, Color.White.copy(alpha = .12f), shape)
+        })
         .then(surface)
         .clearAndSetSemantics { contentDescription = film.record.title }
     Box(if (loaded.fallback) cover.posterLettering(film) else cover) {
@@ -83,8 +106,10 @@ private fun Modifier.posterLettering(film: Film) = drawWithCache {
 
 @Composable
 private fun Upcoming(modifier: Modifier) {
-    Text("待看", modifier.padding(6.dp).background(colors.amber, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
-        color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
+    val stamp = if (colors.isCinema) Modifier.tactileSurface(colors.cinema.accentControl, chipShape, elevation = 2.dp)
+        else Modifier.background(colors.amber, CircleShape)
+    Text("待看", modifier.padding(6.dp).then(stamp).padding(horizontal = 7.dp, vertical = 2.dp),
+        color = if (colors.isCinema) Color.White else Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 13.sp)
 }
 
 private fun Modifier.recordClick(
@@ -106,7 +131,7 @@ fun PosterTile(
                 surface = Modifier.indication(interaction, ripple(bounded = false, color = Color.White)))
             if (film.upcoming) Upcoming(Modifier.align(Alignment.TopEnd))
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(if (colors.isCinema) 5.dp else 8.dp))
         BasicText(film.record.title, Modifier.padding(horizontal = 2.dp),
             style = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp, color = colors.ink, lineHeight = 17.sp),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -125,13 +150,65 @@ fun PosterTile(
     }
 }
 
+internal fun toothCount(length: Float, pitch: Float) = (length / pitch).roundToInt().coerceAtLeast(1)
+
+// 两端都落在齿尖，整条边均分余量。
+internal inline fun ticketOutline(size: Size, side: Boolean, pitch: Float, depth: Float, line: (Offset) -> Unit) {
+    val right = Offset(size.width, 0f)
+    val bottom = Offset(0f, size.height)
+    val from = if (side) right else right + bottom
+    val delta = if (side) bottom else -right
+    val inward = if (side) Offset(-depth, 0f) else Offset(0f, -depth)
+    line(right)
+    if (!side) line(from)
+    serrations(from, delta, inward, pitch, line)
+    if (side) line(bottom)
+}
+
+private inline fun serrations(from: Offset, delta: Offset, inward: Offset, pitch: Float, line: (Offset) -> Unit) {
+    val n = toothCount(delta.getDistance(), pitch)
+    for (i in 0 until n) {
+        line(from + delta * ((i + .5f) / n) + inward)
+        line(from + delta * ((i + 1f) / n))
+    }
+}
+
+private fun Density.serratedTicketShape(side: Boolean, miniature: Boolean, stub: Dp, notch: Dp): Shape {
+    val pitch = (if (miniature) 3.dp else 6.dp).toPx()
+    val depth = (if (miniature) 1.dp else 2.dp).toPx()
+    val split = stub.toPx()
+    val r = notch.toPx()
+    return GenericShape { size, _ ->
+        val w = size.width
+        val h = size.height
+        val edge = Path().apply {
+            moveTo(0f, 0f)
+            if (!side && !miniature) {
+                lineTo(w, 0f)
+                serrations(Offset(w, 0f), Offset(0f, h), Offset(-depth, 0f), pitch) { lineTo(it.x, it.y) }
+                serrations(Offset(w, h), Offset(-w, 0f), Offset(0f, -depth), pitch) { lineTo(it.x, it.y) }
+            } else ticketOutline(size, side, pitch, depth) { lineTo(it.x, it.y) }
+            close()
+        }
+        val holes = Path().apply {
+            addOval(Rect(if (side) Offset(w - split, 0f) else Offset(0f, h - split), r))
+            addOval(Rect(if (side) Offset(w - split, h) else Offset(w, h - split), r))
+        }
+        addPath(Path.combine(PathOperation.Difference, edge, holes))
+    }
+}
+
 @Composable
-private fun Modifier.ticketPaper(side: Boolean, stub: Dp): Modifier {
+internal fun Modifier.proposalCard(): Modifier = cardBackground(RoundedCornerShape(colors.card))
+
+@Composable
+internal fun Modifier.ticketPaper(side: Boolean, stub: Dp, miniature: Boolean = false): Modifier {
     val palette = colors
-    val corner = if (side) palette.sideTicket else palette.ticket
-    val notch = if (side) 9.dp else 11.dp
+    val corner = if (miniature && !palette.isCinema) 5.dp else if (side) palette.sideTicket else palette.ticket
+    val notch = if (miniature) 3.dp else if (side) 9.dp else 11.dp
     val density = LocalDensity.current
-    val paper = remember(side, stub, corner, density) {
+    val paper = remember(side, stub, corner, density, miniature, palette.isCinema) {
+        if (palette.isCinema) return@remember density.serratedTicketShape(side, miniature, stub, notch)
         with(density) {
             val r = notch.toPx()
             val split = stub.toPx()
@@ -147,6 +224,36 @@ private fun Modifier.ticketPaper(side: Boolean, stub: Dp): Modifier {
                 addPath(Path.combine(PathOperation.Difference, edge, holes))
             }
         }
+    }
+    if (palette.isCinema) {
+        val c = palette.cinema
+        val sheet = if (side || miniature) this else binderSheet(paper, palette, stub)
+        return sheet.cardShadow(paper, c.surface.shadow)
+            .clip(paper).drawWithCache {
+                val split = stub.toPx()
+                val start = if (side) Offset(size.width - split, 0f) else Offset(0f, size.height - split)
+                val end = if (side) Offset(start.x, size.height) else Offset(size.width, start.y)
+                val r = notch.toPx()
+                val gap = r + (if (miniature) 1.dp else 3.dp).toPx()
+                val inset = if (side) Offset(0f, gap) else Offset(gap, 0f)
+                val weight = if (miniature) 1f else .7.dp.toPx()
+                val shift = if (side) Offset(weight, 0f) else Offset(0f, weight)
+                val dash = PathEffect.dashPathEffect(floatArrayOf(weight * 4, weight * 4.5f))
+                val face = Brush.verticalGradient(listOf(c.surface.top, c.surface.bottom))
+                val outline = paper.createOutline(size, layoutDirection, this)
+                val rim = Stroke(2.dp.toPx())
+                val bevel = Stroke(rim.width + 2.4.dp.toPx())
+                val light = Brush.verticalGradient(listOf(c.surface.innerLit, Color.Transparent))
+                onDrawWithContent {
+                    drawRect(face)
+                    drawRect(c.stub, start, Size(size.width - start.x, size.height - start.y))
+                    drawContent()
+                    drawOutline(outline, light, style = bevel)
+                    drawOutline(outline, c.surface.border, style = rim)
+                    drawLine(c.crease, start + inset, end - inset, weight, pathEffect = dash)
+                    drawLine(c.ridge, start + inset + shift, end - inset + shift, weight, pathEffect = dash)
+                }
+            }
     }
     // 外框只沿矩形绘制，缺口由纸张轮廓裁掉。
     return shadow(if (side) 5.dp else 8.dp, paper, clip = true).background(palette.surface)
@@ -219,7 +326,9 @@ fun TicketCard(
     val compact = wide && tileWidth < ticketWidth * scale
     val stub = if (compact) 52.dp else (tileWidth * .16f).coerceIn(if (narrow) 35.dp else 48.dp, 64.dp)
     val cover = minOf(tileWidth / (if (narrow) 3.55f else 3f), if (wide) 131.dp else 120.dp)
-    val inset = if (narrow || compact) 8.dp else 12.dp
+    val inset = if (colors.isCinema) {
+        if (narrow || compact) 10.dp else 14.dp
+    } else if (narrow || compact) 8.dp else 12.dp
     val detailsWidth = tileWidth - stub - cover - inset * 2
     val separatePrice = !narrow && film.record.price != null && detailsWidth < 104.dp * scale
     val height = (if (wide && !compact) 196.dp else if (narrow) 154.dp else 188.dp) + 143.dp * (scale - 1f) +
@@ -236,7 +345,7 @@ fun TicketCard(
             if (pressed.value || focused.value) drawRect(tint)
         }) {
         TicketCover(film, Modifier.fillMaxHeight().width(cover)
-            .posterFlight(film.id, sourceCorner = colors.sideTicket, endCorner = 0.dp))
+            .posterFlight(film.id, sourceCorner = if (colors.isCinema) 0.dp else colors.sideTicket, endCorner = 0.dp, ticket = true))
         Column(Modifier.fillMaxHeight().weight(1f)
             .padding(horizontal = inset, vertical = if (narrow) 9.dp else 14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -275,7 +384,9 @@ fun TicketCard(
                 }
             }
         }
-        Column(Modifier.fillMaxHeight().width(stub).padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxHeight().width(stub)
+            .padding(if (colors.isCinema) PaddingValues(start = 2.dp, end = 4.dp, top = 14.dp, bottom = 14.dp)
+                else PaddingValues(vertical = 16.dp)), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No.", fontFamily = mono, fontSize = 9.sp, color = colors.muted, lineHeight = 12.sp)
             Text(film.ordinal.toString(), Modifier.padding(horizontal = 4.dp), fontFamily = serif,
                 autoSize = TextAutoSize.StepBased(12.sp, 26.sp), color = colors.ink, maxLines = 1)
@@ -322,8 +433,9 @@ internal fun FilmBadges(film: Film, onBlack: Boolean = false) {
 fun TicketStub(film: Film) {
     val r = film.record
     val scale = LocalDensity.current.fontScale
+    val start = if (colors.isCinema) 36.dp else 22.dp
     Column(Modifier.fillMaxWidth().unfoldTicket(film.id).ticketPaper(false, 100.dp)) {
-        Column(Modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 20.dp, bottom = 24.dp),
+        Column(Modifier.fillMaxWidth().padding(start = start, end = 22.dp, top = if (colors.isCinema) 22.dp else 20.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)) {
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -361,7 +473,7 @@ fun TicketStub(film: Film) {
             }
             r.note?.takeIf { it.isNotBlank() }?.let { TicketField("备注", it) }
         }
-        Row(Modifier.height(100.dp).fillMaxWidth().padding(horizontal = 22.dp), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.height(100.dp).fillMaxWidth().padding(start = start, end = 22.dp, bottom = if (colors.isCinema) 4.dp else 0.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f).padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Barcode(film.ticketNumber, Modifier.widthIn(max = 140.dp).fillMaxWidth().height(34.dp))

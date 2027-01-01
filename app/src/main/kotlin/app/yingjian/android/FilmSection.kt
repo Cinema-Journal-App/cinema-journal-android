@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import androidx.core.graphics.scale
 import android.widget.Toast
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,9 +18,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontStyle
@@ -68,15 +73,65 @@ fun CoverImage(path: String?, width: Int, modifier: Modifier, backdrop: Boolean 
     }
 }
 
+private fun filmLinkSpec(label: String, dark: Boolean): TactileSurfaceSpec = when (label) {
+    "豆瓣" -> TactileSurfaceSpec(
+        top = Color(0xFF3CA34B), bottom = Color(0xFF247D33),
+        pressedTop = Color(0xFF1F6E2C), pressedBottom = Color(0xFF2F8F3E),
+        border = if (dark) Color(0xFF144A1D) else Color(0xFF1C6228),
+        innerLit = Color(0x4DFFFFFF), innerBottomShade = Color(0x2B093010),
+        shadow = Color(0x2B195C24), content = Color.White
+    )
+    "IMDb" -> TactileSurfaceSpec(
+        top = Color(0xFFFAD34B), bottom = Color(0xFFE0AD10),
+        pressedTop = Color(0xFFCCA00D), pressedBottom = Color(0xFFECBE28),
+        border = if (dark) Color(0xFF8C6603) else Color(0xFFB38608),
+        innerLit = Color(0x80FFFBE0), innerBottomShade = Color(0x26664700),
+        shadow = Color(0x2B8F6A00), content = Color(0xFF211A05)
+    )
+    else -> TactileSurfaceSpec(
+        top = Color(0xFF1A3E63), bottom = Color(0xFF0D243D),
+        pressedTop = Color(0xFF0A1D32), pressedBottom = Color(0xFF153454),
+        border = Color(0xFF071626),
+        innerLit = Color(0x3399DEFF), innerBottomShade = Color(0x3D000000),
+        shadow = Color(0x30051324), content = Color(0xFF33C7F5)
+    )
+}
+
 @Composable
 private fun FilmLink(label: String, url: String, background: Color, foreground: Color) {
     val context = LocalContext.current
-    Text("$label ↗", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = foreground,
-        modifier = Modifier.clip(CircleShape).testTag("link-$label").clickable(onClickLabel = "在${label}打开") {
-            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure {
-                Toast.makeText(context, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show()
-            }
-        }.background(background).padding(horizontal = 13.dp, vertical = 9.dp))
+    val open = {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }.onFailure {
+            Toast.makeText(context, "未找到可打开链接的应用", Toast.LENGTH_SHORT).show()
+        }
+        Unit
+    }
+    if (!colors.isCinema) {
+        Text("$label ↗", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = foreground,
+            modifier = Modifier.clip(chipShape).testTag("link-$label").clickable(onClickLabel = "在${label}打开", onClick = open)
+                .background(background).padding(horizontal = 13.dp, vertical = 9.dp))
+        return
+    }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val dark = colors.dark
+    val spec = remember(label, dark) { filmLinkSpec(label, dark) }
+    val density = LocalDensity.current
+    val textShadow = remember(label, density) {
+        val dy = with(density) { .9.dp.toPx() }
+        if (label == "IMDb") Shadow(Color(0x66FFF8CC), Offset(0f, dy), 0f)
+        else Shadow(Color(0x59000000), Offset(0f, dy), 0f)
+    }
+    Box(
+        Modifier.testTag("link-$label")
+            .tactileSurface(spec, rowShape, pressed, elevation = 2.dp)
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "在${label}打开", onClick = open)
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text("$label ↗", Modifier.offset(y = if (pressed) .8.dp else 0.dp),
+            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = spec.content, shadow = textShadow))
+    }
 }
 
 @Composable
@@ -89,7 +144,7 @@ private fun Scores(values: List<Rating>) {
             values.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     row.forEachIndexed { i, rating ->
-                        if (i != 0) VerticalDivider(Modifier.height(45.dp), color = colors.line)
+                        if (i != 0) EmbossedDivider(Modifier.height(45.dp), vertical = true)
                         val tint = when (rating.source) {
                             "TMDB" -> if (colors.dark) Color(0xFF22D3EE) else Color(0xFF0E7490)
                             "IMDb" -> if (colors.dark) Color(0xFFF5C518) else Color(0xFFA16207)
@@ -143,7 +198,7 @@ private fun FilmFacts(card: FilmCard) {
             Text(card.overview, fontSize = 14.sp, color = colors.ink.copy(alpha = .85f), lineHeight = 22.sp,
                 maxLines = if (expanded) Int.MAX_VALUE else 4, overflow = TextOverflow.Ellipsis,
                 onTextLayout = { if (!expanded) more = it.hasVisualOverflow })
-            if (more || expanded) TextButton({ expanded = !expanded }) { Text(if (expanded) "收起" else "展开全部") }
+            if (more || expanded) JournalTextButton({ expanded = !expanded }) { Text(if (expanded) "收起" else "展开全部") }
         }
     }
 }
@@ -160,13 +215,20 @@ fun FilmSection(film: Film, model: JournalModel) {
     LaunchedEffect(id, title, key, omdb, retry) {
         model.catalog.details(title, id, key, omdb) { state = it }
     }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(colors.surface)
-        .border(1.dp, colors.line, RoundedCornerShape(20.dp)).padding(17.dp).testTag("filmInfo"),
-        verticalArrangement = Arrangement.spacedBy(15.dp)) {
+    val cinema = colors.isCinema
+    val card = if (cinema) {
+        val c = colors.cinema
+        Modifier.fillMaxWidth().binderSheet(RectangleShape, colors, 0.dp)
+            .cardShadow(RectangleShape, c.surface.shadow)
+            .tactileSurface(c.surface, RectangleShape, elevation = 0.dp)
+            .padding(start = 36.dp, end = 16.dp, top = 5.dp, bottom = 16.dp)
+    } else Modifier.fillMaxWidth().journalCard(colors.cardShape(20.dp), 1.dp)
+        .padding(17.dp)
+    Column(card.testTag("filmInfo"), verticalArrangement = Arrangement.spacedBy(if (cinema) 12.dp else 15.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically) {
             Eyebrow("影片资料")
-            TextButton({ model.pickPoster(title) }, Modifier.testTag("changePoster")) {
+            JournalTextButton({ model.pickPoster(title) }, Modifier.testTag("changePoster")) {
                 Icon(Icons.Default.Search, null, Modifier.size(16.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(if (match == null) "手动匹配" else "换海报")
@@ -187,10 +249,10 @@ fun FilmSection(film: Film, model: JournalModel) {
         if (note != null) {
             Text(note, color = colors.muted, fontSize = 14.sp, lineHeight = 21.sp)
             Row {
-                if (data?.error != null || (film.posterUpdatedAt == null && key.isNotBlank())) TextButton({
+                if (data?.error != null || (film.posterUpdatedAt == null && key.isNotBlank())) JournalTextButton({
                     if (match == null) model.retryMatch() else retry++
                 }, Modifier.testTag("retryFilm")) { Text(if (match == null) "重新匹配" else "重试") }
-                TextButton({ model.panel(Page.Keys) }, Modifier.testTag("filmKeys")) { Text("海报与评分设置") }
+                JournalTextButton({ model.panel(Page.Keys) }, Modifier.testTag("filmKeys")) { Text("海报与评分设置") }
             }
         }
         data?.card?.let { card ->
@@ -230,21 +292,21 @@ fun PosterChooser(ui: JournalState, model: JournalModel, navigationInset: Dp) {
             searching = false
         }
     }
-    Column(Modifier.fillMaxSize().background(colors.paper), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().cinemaCanvas(), horizontalAlignment = Alignment.CenterHorizontally) {
         ToolHeader("换海报", model)
         Column(Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
             QueryField(query, "片名、原名或英文名", "posterQuery", { query = it }, submit = submit)
             val list = rememberLazyListState()
             LaunchedEffect(attempt) { list.scrollToItem(0) }
             LazyColumn(Modifier.fillMaxWidth().testTag("posterResults"), state = list,
-                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 40.dp + navigationInset), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+                contentPadding = PaddingValues(16.dp, 12.dp, 16.dp, 40.dp + navigationInset), verticalArrangement = Arrangement.spacedBy(if (colors.isCinema) 12.dp else 11.dp)) {
                 item {
                     when {
                         film == null -> Text("这部影片已不在片库中", color = colors.ink)
                         key.isBlank() -> {
                             EmptyState("还没填 TMDB Key", "填写后即可搜索影片，为同名场次换海报。", "action_key")
                             Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 26.dp), contentAlignment = Alignment.Center) {
-                                Button({ model.panel(Page.Keys) }, Modifier.testTag("posterKeys")) {
+                                JournalButton({ model.panel(Page.Keys) }, Modifier.testTag("posterKeys")) {
                                     Text("海报与评分设置")
                                 }
                             }
@@ -252,8 +314,8 @@ fun PosterChooser(ui: JournalState, model: JournalModel, navigationInset: Dp) {
                         problem != null -> {
                             Text(problem.orEmpty(), color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
                             FlowRow {
-                                TextButton(submit) { Text("重试") }
-                                TextButton({ model.panel(Page.Keys) }, Modifier.testTag("posterKeys")) { Text("海报与评分设置") }
+                                JournalTextButton(submit) { Text("重试") }
+                                JournalTextButton({ model.panel(Page.Keys) }, Modifier.testTag("posterKeys")) { Text("海报与评分设置") }
                             }
                         }
                         searching -> LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -264,12 +326,14 @@ fun PosterChooser(ui: JournalState, model: JournalModel, navigationInset: Dp) {
                 if (film != null) items(items, key = { it.match.id }) { result ->
                     val match = result.match
                     val active = match.id == film.poster?.id
-                    val shape = RoundedCornerShape(14.dp)
-                    Row(Modifier.fillMaxWidth().clip(shape).background(colors.surface)
-                        .border(1.dp, if (active) colors.accent else colors.line, shape).testTag("candidate-${match.id}")
-                        .clickable(enabled = !ui.busy) { model.choosePoster(title, match) }.padding(13.dp),
+                    val shape = colors.cardShape(14.dp)
+                    Row(Modifier.fillMaxWidth().journalCard(shape)
+                        .then(if (colors.isCinema && !active) Modifier else Modifier.border(1.dp, if (active) colors.accent else colors.line, shape))
+                        .testTag("candidate-${match.id}")
+                        .clickable(enabled = !ui.busy) { model.choosePoster(title, match) }
+                            .padding(if (colors.isCinema) 14.dp else 13.dp),
                         verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Box(Modifier.width(56.dp).aspectRatio(2f/3).clip(RoundedCornerShape(7.dp))
+                        Box(Modifier.width(56.dp).aspectRatio(2f/3).clip(RoundedCornerShape(if (colors.isCinema) colors.posterRadius else 7.dp))
                             .background(hex(film.topColor)), contentAlignment = Alignment.Center) {
                             Text(match.title, Modifier.padding(7.dp), color = Color.White, fontSize = 12.sp, maxLines = 5)
                             CoverImage(match.poster, 154, Modifier.matchParentSize())
@@ -292,7 +356,7 @@ fun PosterChooser(ui: JournalState, model: JournalModel, navigationInset: Dp) {
                 }
                 if (film?.poster != null) item {
                     TextButton({ model.choosePoster(title, null) }, Modifier.fillMaxWidth().testTag("textOnly"),
-                        shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.textButtonColors(containerColor = colors.surface),
+                        shape = if (colors.isCinema) rowShape else colors.cardShape(14.dp), colors = ButtonDefaults.textButtonColors(containerColor = colors.surface),
                         enabled = !ui.busy) {
                         Text("不匹配任何影片（用文字海报）", color = MaterialTheme.colorScheme.error)
                     }

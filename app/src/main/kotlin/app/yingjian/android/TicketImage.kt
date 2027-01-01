@@ -66,13 +66,17 @@ internal fun ZoomTicket(image: Bitmap, modifier: Modifier) {
 @Composable
 internal fun TicketViewer(image: Bitmap, close: () -> Unit) {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        DialogSystemBars()
+        DialogSystemBars(dark = !colors.isCinema || colors.dark)
         val back = backProgress(onBack = close)
-        Column(Modifier.fillMaxSize().slideDownOnBack(back).background(Color(0xFF121110)).safeDrawingPadding(),
+        Column(Modifier.fillMaxSize().slideDownOnBack(back).background(Color(0xFF121110))
+            .then(if (colors.isCinema) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                else Modifier.safeDrawingPadding()),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.fillMaxWidth().height(barHeight).padding(horizontal = 14.dp)) {
-                Text("票根原图", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
-                BarButton(BarSymbol.Close, "关闭原图", close, Modifier.align(Alignment.CenterEnd).testTag("closePhoto"), kind = FrostKind.DarkStage)
+            Box(Modifier.fillMaxWidth().cinemaChromeBar()
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                .height(barHeight).padding(horizontal = 14.dp)) {
+                Text("票根原图", color = if (colors.isCinema) colors.cinema.chromeBar.content else Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.Center))
+                BarButton(BarSymbol.Close, "关闭原图", close, Modifier.align(Alignment.CenterEnd).testTag("closePhoto"), kind = if (colors.isCinema) FrostKind.Toolbar else FrostKind.DarkStage)
             }
             ZoomTicket(image, Modifier.weight(1f).fillMaxWidth().testTag("zoomTicket"))
             Text("双击或双指缩放 · 拖动查看", color = Color.White.copy(.7f), fontSize = 13.sp, modifier = Modifier.padding(22.dp))
@@ -84,10 +88,10 @@ internal fun TicketViewer(image: Bitmap, close: () -> Unit) {
 internal fun ArchivedTicketRow(photos: TicketPhotos, id: String, revision: Int) {
     val bitmap = archivedTicket(photos, id, revision) ?: return
     var show by remember { mutableStateOf(false) }
-    Row(Modifier.padding(top = 18.dp).fillMaxWidth().clip(RoundedCornerShape(colors.card))
-        .background(colors.surface).clickable { show = true }.padding(14.dp).testTag("archivedTicket"),
+    Row(Modifier.padding(top = if (colors.isCinema) 12.dp else 18.dp).fillMaxWidth().journalCard(RoundedCornerShape(colors.card))
+        .clickable { show = true }.padding(if (colors.isCinema) cinemaCardPadding else PaddingValues(14.dp)).testTag("archivedTicket"),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        Image(bitmap.asImageBitmap(), "查看票根原图", Modifier.size(54.dp, 62.dp).clip(RoundedCornerShape(7.dp)),
+        Image(bitmap.asImageBitmap(), "查看票根原图", Modifier.size(54.dp, 62.dp).clip(RoundedCornerShape(if (colors.isCinema) colors.posterRadius else 7.dp)),
             contentScale = ContentScale.Crop)
         Column(Modifier.weight(1f)) {
             Text("票根原图", color = colors.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

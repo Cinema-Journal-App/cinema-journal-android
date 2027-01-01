@@ -358,8 +358,8 @@ internal fun BoxWithConstraintsScope.coverStubBounds(): DpRect? {
 @Composable
 internal fun CoverLink(label: String, tag: String, frosted: Boolean = false, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val surface = if (frosted) Modifier.frostedSurface(FrostKind.DarkStage, CircleShape)
-        else Modifier.clip(CircleShape).background(Color.White.copy(.13f))
+    val surface = if (frosted) Modifier.frostedSurface(FrostKind.DarkStage, chipShape)
+        else Modifier.clip(chipShape).background(Color.White.copy(.13f))
     Box(Modifier.testTag(tag).heightIn(min = 48.dp)
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
         .padding(2.dp),
@@ -478,7 +478,8 @@ private fun Stage(
     val center = reel.center
     val first = max(0, center - radius)
     val last = min(reel.order.lastIndex, center + radius)
-    val shape = RoundedCornerShape(width * .05f)
+    val posterShape = RoundedCornerShape(if (colors.isCinema) colors.posterRadius else width * .05f)
+    val ticketShape = colors.cardShape(width * .05f)
     val mask = remember { Brush.verticalGradient(0f to Color.Black, .81f to Color.Black, 1f to Color.Transparent) }
     val edges = if (cover) remember { Brush.horizontalGradient(
         0f to Color.Transparent, .07f to Color.Black, .93f to Color.Black, 1f to Color.Transparent
@@ -497,6 +498,7 @@ private fun Stage(
                 val flip by animateFloatAsState(if (reel.back && reel.index == i) 180f * (1f - preview) else 0f,
                     if (reduced || preview > 0f) snap() else tween(380), label = "翻票")
                 val showingBack = flip >= 90f
+                val shape = if (showingBack) ticketShape else posterShape
                 val art = rememberGraphicsLayer()
                 // 只有最近的影片变更时才重排层级，逐帧位移和透视在绘制层读取。
                 val card = Modifier.size(width, h)
@@ -609,7 +611,7 @@ internal fun TicketBack(film: Film, width: Dp, cover: Boolean) {
     val compact = width < 192.dp
     val small = cover && compact
     val tiny = small && width < 128.dp
-    Column(Modifier.fillMaxSize().testTag("ticketBack").border(1.dp, Color.White.copy(.18f), RoundedCornerShape(width * .05f))
+    Column(Modifier.fillMaxSize().testTag("ticketBack").border(1.dp, Color.White.copy(.18f), colors.cardShape(width * .05f))
         .background(Color(0xFF1C1917)).padding(if (tiny) 7.dp else if (compact) 12.dp else 18.dp),
         verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp)) {
         if (!small) {
@@ -681,11 +683,11 @@ private fun PlaybackControls(reel: Screening, cover: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (reel.order.size > 1) PlaybackScrubber(reel, cover)
         Row(Modifier.widthIn(max = if (!cover) 228.dp else if (reel.order.size > 1) 156.dp else 60.dp).fillMaxWidth()
-            .frostedSurface(FrostKind.DarkStage, CircleShape).padding(horizontal = 6.dp),
+            .frostedSurface(FrostKind.DarkStage, chipShape).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically) {
             @Composable fun KeyButton(name: String, tag: String, action: () -> Unit, icon: @Composable () -> Unit) {
                 IconButton({ action(); reel.reveal() }, Modifier.weight(1f).height(44.dp).testTag(tag)
-                    .semantics { contentDescription = name }, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)) { icon() }
+                    .semantics { contentDescription = name }, shape = iconButtonShape, colors = IconButtonDefaults.iconButtonColors(contentColor = Color.White)) { icon() }
             }
             if (!cover || reel.order.size > 1) KeyButton("上一部", "previous", { reel.step(-1) }) { TransportGlyph(-1) }
             if (!cover) KeyButton(if (reel.playing) "暂停" else "播放", "pause", reel::toggle) {

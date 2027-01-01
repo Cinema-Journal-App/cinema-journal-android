@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AlertDialogDefaults
 import androidx.compose.material3.DropdownMenuPopup
 import androidx.compose.material3.DropdownMenuPopupPositionProvider
 import androidx.compose.runtime.*
@@ -255,9 +256,19 @@ internal fun JournalAlert(
     dismissButton: (@Composable () -> Unit)? = null
 ) {
     // 在对话框自己的窗口注册，返回只走取消操作。
-    AlertDialog(onDismissRequest = onDismissRequest, title = title, text = text,
+    val cinema = colors.isCinema
+    val shape = if (cinema) RoundedCornerShape(colors.card) else AlertDialogDefaults.shape
+    AlertDialog(onDismissRequest = onDismissRequest, title = title, shape = shape,
+        containerColor = if (cinema) Color.Transparent else AlertDialogDefaults.containerColor,
+        text = if (cinema) ({
+            Column {
+                Column(Modifier.weight(1f, fill = false)) { text() }
+                EmbossedDivider(Modifier.padding(top = 14.dp))
+            }
+        }) else text,
         confirmButton = confirmButton, dismissButton = dismissButton,
-        modifier = Modifier.composed { dismissOnBack(backProgress(onBack = onDismissRequest)) })
+        modifier = Modifier.composed { dismissOnBack(backProgress(onBack = onDismissRequest)) }
+            .tactileSurface(colors.cinema.surface, shape, elevation = 3.5.dp))
 }
 
 // 日历和菜单各有独立的焦点窗口，Activity 的返回分发器收不到它们的手势。
@@ -317,7 +328,7 @@ internal fun JournalMenuPopup(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val predictive = Build.VERSION.SDK_INT >= 34
-    val shape = RoundedCornerShape(23.dp)
+    val shape = colors.cardShape(23.dp)
     val close by rememberUpdatedState(dismiss)
     val scroll = rememberScrollState()
     // 让投影在弹窗边界内收完，玻璃和滚动内容只裁到内层圆角。
@@ -341,8 +352,9 @@ internal fun JournalMenuPopup(
         }
     }.padding(inset).heightIn(max = height).then(modifier).widthIn(min = 178.dp)
         .menuPanel(slide, dismiss)
-        .dropShadow(shape, Shadow(6.dp, Color.Black.copy(.18f), offset = DpOffset(0.dp, 2.dp)))
-        .dropShadow(shape, Shadow(2.dp, Color.Black.copy(.08f), offset = DpOffset(0.dp, 1.dp)))
+        .then(if (colors.isCinema) Modifier.dropShadow(shape, Shadow(2.5.dp, colors.cinema.surface.shadow, offset = DpOffset(0.dp, 1.dp)))
+            else Modifier.dropShadow(shape, Shadow(6.dp, Color.Black.copy(.18f), offset = DpOffset(0.dp, 2.dp)))
+                .dropShadow(shape, Shadow(2.dp, Color.Black.copy(.08f), offset = DpOffset(0.dp, 1.dp))))
         .frostedSurface(FrostKind.Menu, shape).padding(horizontal = 6.dp)
     DropdownMenuPopup(expanded, dismiss, popupPositionProvider = position,
         properties = PopupProperties(focusable = true, dismissOnClickOutside = !predictive)) {

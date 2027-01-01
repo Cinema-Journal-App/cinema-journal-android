@@ -30,6 +30,15 @@ data class SyncStatus(
     val configured: Boolean = false, val running: Boolean = false, val error: String? = null,
     val lastSuccess: Long = 0, val pending: Boolean = false
 )
+enum class ThemeStyle(val key: String, val caption: String, val summary: String) {
+    Paper("paper", "纸墨", "通透毛玻璃与轻盈排版"),
+    Cinema("cinema", "放映厅", "温润陶瓷顶栏与亮橙釉面按键");
+
+    companion object {
+        fun parse(key: String?) = entries.firstOrNull { it.key == key } ?: Paper
+    }
+}
+
 enum class Appearance(val caption: String) { System("跟随系统"), Light("浅色"), Dark("深色") }
 
 data class PosterColumns(val compact: Int = 0, val wide: Int = 0)
@@ -55,7 +64,8 @@ data class JournalState(
     val ignoredCinemas: Set<String> = emptySet(), val venueTask: VenueTask? = null,
     val ignoredTitles: Set<String> = emptySet(), val photoRevision: Int = 0, val waiting: Int = 0,
     val panels: List<Page> = emptyList(), val sync: SyncStatus = SyncStatus(),
-    val preview: ImportPreview? = null, val notice: String? = null
+    val preview: ImportPreview? = null, val notice: String? = null,
+    val themeStyle: ThemeStyle = ThemeStyle.Paper
 ) {
     val panel get() = panels.lastOrNull()
     val screens get() = buildList {
@@ -97,7 +107,8 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
     private val flow = MutableStateFlow(JournalState(
         Appearance.entries.firstOrNull { it.name == prefs.getString("appearance", "") } ?: Appearance.System,
         prefs.getBoolean("tickets", false),
-        PosterColumns(prefs.getInt("posterColumns", 0), prefs.getInt("widePosterColumns", 0))
+        PosterColumns(prefs.getInt("posterColumns", 0), prefs.getInt("widePosterColumns", 0)),
+        themeStyle = ThemeStyle.parse(prefs.getString("themeStyle", ""))
     ))
     val state = flow.asStateFlow()
     private var ui: JournalState
@@ -156,6 +167,11 @@ class JournalModel(application: Application) : AndroidViewModel(application) {
             val next = withContext(Dispatchers.Default) { store.refresh(if (shuffle) shelf.seed + 1 else 0) }
             ui = ui.copy(shelf = next)
         }
+    }
+
+    fun changeThemeStyle(style: ThemeStyle) {
+        prefs.edit { putString("themeStyle", style.key) }
+        ui = ui.copy(themeStyle = style)
     }
 
     fun changeTheme(appearance: Appearance) {

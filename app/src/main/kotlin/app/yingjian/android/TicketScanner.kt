@@ -25,8 +25,10 @@ import androidx.core.content.ContextCompat
 
 @Composable
 private fun RowScope.PhotoAction(label: String, icon: String, click: () -> Unit) {
-    Row(Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(11.dp))
-        .background(colors.accent.copy(alpha = .10f)).border(.8.dp, colors.accent.copy(.24f), RoundedCornerShape(11.dp)).testTag("scan-$icon").clickable(onClick = click),
+    Row(Modifier.weight(1f).heightIn(min = 42.dp).then(if (colors.isCinema) Modifier.cinemaKey(false, rowShape)
+        else Modifier.clip(RoundedCornerShape(11.dp)).background(colors.accent.copy(alpha = .10f))
+            .border(.8.dp, colors.accent.copy(.24f), RoundedCornerShape(11.dp)))
+        .testTag("scan-$icon").clickable(onClick = click),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         JournalImage("action_$icon", "", Modifier.size(17.dp), colors.accent)
         Spacer(Modifier.width(5.dp))
@@ -38,7 +40,7 @@ private fun RowScope.PhotoAction(label: String, icon: String, click: () -> Unit)
 private fun ScanNote(message: String, label: String = "", tag: String = "", tap: () -> Unit = {}) {
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(message, Modifier.weight(1f).padding(vertical = 3.dp), fontSize = 13.sp, lineHeight = 19.sp, color = colors.ink)
-        if (label.isNotEmpty()) TextButton(tap, Modifier.testTag(tag)) { Text(label, fontSize = 13.sp) }
+        if (label.isNotEmpty()) JournalTextButton(tap, Modifier.testTag(tag)) { Text(label, fontSize = 13.sp) }
     }
 }
 
@@ -85,16 +87,19 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
     if (image != null && showPhoto) TicketViewer(image) { showPhoto = false }
 
     if (!adding && image == null && !reading) {
-        Text("票根原图", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp).testTag("scanTitle"),
+        Text("票根原图", Modifier
+            .padding(if (colors.isCinema) cinemaSectionPadding else PaddingValues(start = 20.dp, top = 16.dp, bottom = 8.dp)).testTag("scanTitle"),
             color = colors.muted, fontWeight = FontWeight.Medium, fontSize = 15.sp)
-        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(colors.surface)
+        Row(Modifier.fillMaxWidth().journalCard(colors.cardShape(24.dp))
             .clickable { start(TicketAction.Pick) }.testTag("scan-album").heightIn(min = 52.dp)
-            .padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+            .padding(if (colors.isCinema) cinemaRowPadding
+                else PaddingValues(horizontal = 20.dp, vertical = 10.dp)), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             JournalImage("action_album", "", Modifier.size(21.dp), colors.accent)
             Text(if (ticket.remove) "已标记移除，点此重新添加" else "添加票根原图", color = colors.accent, fontSize = 16.sp)
         }
-        Text("保存后生效。原图仅存本机，不随同步或备份导出。", Modifier.padding(start = 20.dp, end = 16.dp, top = 7.dp),
+        Text("保存后生效。原图仅存本机，不随同步或备份导出。", Modifier
+            .padding(if (colors.isCinema) cinemaNotePadding else PaddingValues(start = 20.dp, end = 16.dp, top = 7.dp)),
             color = colors.muted, fontSize = 12.sp, lineHeight = 17.sp)
         if (ticket.notice.isNotEmpty()) Text(ticket.notice, Modifier.padding(top = 8.dp).testTag("scanNotice"),
             fontSize = 13.sp, color = colors.accent)
@@ -103,8 +108,8 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
 
     val engine = if (model.settings.visionMode != "cloud") "本机识别" else
         ui.shelf?.options?.providers?.find { it.id == model.settings.visionProvider }?.shortName ?: "云端 AI"
-    Column(Modifier.fillMaxWidth().padding(top = 18.dp).clip(RoundedCornerShape(24.dp))
-        .background(colors.surface).padding(horizontal = 19.dp, vertical = 17.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 18.dp).journalCard(colors.cardShape(24.dp))
+        .padding(if (colors.isCinema) cinemaCardPadding else PaddingValues(horizontal = 19.dp, vertical = 17.dp))) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val box = Modifier.size(52.dp, 66.dp).clip(RoundedCornerShape(8.dp))
             if (image != null) {
@@ -123,7 +128,7 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
                         verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("识票自动填写", fontSize = 15.sp, color = colors.ink,
                             fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("scanTitle"))
-                        Row(Modifier.clip(CircleShape).background(colors.accent.copy(.10f))
+                        Row(Modifier.clip(chipShape).background(colors.accent.copy(.10f))
                             .padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(engine, color = colors.accent, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium)
                             Chevron(colors.accent, Modifier.size(9.dp))
@@ -143,7 +148,7 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
                     modifier = Modifier.testTag("scanTitle"))
                 when {
                     reading -> LinearProgressIndicator(Modifier.fillMaxWidth().height(3.dp))
-                    adding -> Text(engine + "  ›", Modifier.clip(CircleShape).background(colors.accent.copy(.12f))
+                    adding -> Text(engine + "  ›", Modifier.clip(chipShape).background(colors.accent.copy(.12f))
                         .clickable { stopTyping(); model.panel(Page.Vision) }.testTag("scanSettings")
                         .padding(horizontal = 10.dp, vertical = 5.dp), color = colors.accent, fontSize = 12.sp,
                         fontWeight = FontWeight.Medium)
@@ -151,8 +156,8 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
                         fontSize = 12.sp, color = colors.muted)
                 }
             }
-            if (reading) TextButton(model::cancelScan, Modifier.testTag("cancelScan")) { Text("取消") }
-            else if (adding && image != null) TextButton({ stopTyping(); model.readTicket() }, Modifier.testTag("rescan")) { Text("重识") }
+            if (reading) JournalTextButton(model::cancelScan, Modifier.testTag("cancelScan")) { Text("取消") }
+            else if (adding && image != null) JournalTextButton({ stopTyping(); model.readTicket() }, Modifier.testTag("rescan")) { Text("重识") }
         }
         if (!reading) {
             if (ticket.notice.isNotEmpty()) Text(ticket.notice, Modifier.padding(top = 8.dp).testTag("scanNotice"),
@@ -176,14 +181,14 @@ internal fun TicketScanner(ui: JournalState, model: JournalModel, editor: Editin
                         if (uri?.scheme == "content") model.readTicket(uri) else warn("剪贴板里没有可读取的图片。")
                     }
                 } else if (image != null) {
-                    TextButton({ model.updateTicket { TicketEntry(remove = true) } }, Modifier.testTag("removePhoto")) {
+                    JournalTextButton({ model.updateTicket { TicketEntry(remove = true) } }, Modifier.testTag("removePhoto")) {
                         Text("移除", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
         }
         if (image != null && adding && !reading) {
-            HorizontalDivider(Modifier.padding(top = 12.dp), color = colors.line)
+            EmbossedDivider(Modifier.padding(top = 12.dp), color = colors.line)
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("留档票根原图", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = colors.ink)

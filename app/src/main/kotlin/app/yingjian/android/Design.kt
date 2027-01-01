@@ -31,6 +31,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -47,16 +49,27 @@ import kotlin.math.roundToInt
 fun hex(s: String) = Color(s.toColorInt())
 val serif = FontFamily.Serif
 val mono = FontFamily.Monospace
-internal val rowShape = RoundedCornerShape(12.dp)
+internal val segmentThumbRadius = 6.dp
+internal val segmentThumbShape = RoundedCornerShape(segmentThumbRadius)
+internal val rowShape @Composable get() = RoundedCornerShape(colors.controlRadius)
+internal val textButtonShape @Composable get() = if (colors.isCinema) rowShape else ButtonDefaults.textShape
+internal val iconButtonShape @Composable get() = if (colors.isCinema) rowShape else IconButtonDefaults.standardShape
+internal val chipShape @Composable get() = if (colors.isCinema) rowShape else CircleShape
+internal fun Palette.cardShape(paperRadius: Dp) =
+    RoundedCornerShape(if (isCinema) card else paperRadius)
 
 // 留白也能点，水波纹只在内层胶囊中从中心展开。
 @Composable
 internal fun Modifier.pillClick(
-    inset: PaddingValues = PaddingValues(vertical = 6.dp), onClick: () -> Unit
+    inset: PaddingValues = PaddingValues(vertical = 6.dp), keyActive: Boolean? = null, onClick: () -> Unit
 ): Modifier {
     val interaction = remember { MutableInteractionSource() }
-    return clickable(interactionSource = interaction, indication = null, onClick = onClick)
-        .padding(inset).clip(CircleShape).indication(interaction, ripple(bounded = false))
+    val target = clickable(interactionSource = interaction, indication = null, onClick = onClick).padding(inset)
+    if (colors.isCinema && keyActive != null) {
+        val pressed by interaction.collectIsPressedAsState()
+        return target.cinemaKey(keyActive, pressed = pressed)
+    }
+    return target.clip(if (colors.isCinema) rowShape else CircleShape).indication(interaction, ripple(bounded = false))
 }
 
 // 无底色的文字入口按内容宽度高亮，保留整列热区和字形边缘。
@@ -68,6 +81,7 @@ internal fun Modifier.labelClick(
     val pressed = interaction.collectIsPressedAsState()
     val focused = interaction.collectIsFocusedAsState()
     val tint = colors.ink.copy(alpha = .09f)
+    if (colors.isCinema) return clickable(interaction, ripple(), enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
     return clickable(interaction, indication = null, enabled = enabled, onClickLabel = onClickLabel, onClick = onClick)
         .wrapContentWidth(Alignment.Start).drawBehind {
             if (pressed.value || focused.value) inset(-5.dp.toPx(), -2.dp.toPx()) {
@@ -82,23 +96,29 @@ internal fun JournalMenuItem(
     opensSubmenu: Boolean = false, leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null
 ) {
-    DropdownMenuItem(text, onClick, modifier.clip(RoundedCornerShape(16.dp)).menuOption(onClick, opensSubmenu),
+    DropdownMenuItem(text, onClick, modifier.clip(if (colors.isCinema) rowShape else RoundedCornerShape(16.dp)).menuOption(onClick, opensSubmenu),
         leadingIcon = leadingIcon, trailingIcon = trailingIcon)
 }
 
 @Immutable
-class Palette(tokens: JSONObject, val dark: Boolean) {
+class Palette(private val tokens: JSONObject, val dark: Boolean, val style: ThemeStyle = ThemeStyle.Paper) {
+    internal fun preview(style: ThemeStyle) = Palette(tokens, dark, style)
+    val isCinema = style == ThemeStyle.Cinema
+    val cinema = CinemaPalette(dark)
+    private fun token(value: String) = Color(0xff000000L or value.drop(1).toLong(16))
     private val colors = tokens.getJSONObject(if (dark) "dark" else "light")
-    val paper = hex(colors.getString("background"))
-    val surface = hex(colors.getString("surface"))
-    val ink = hex(colors.getString("ink"))
-    val muted = hex(colors.getString("muted"))
-    val accent = hex(colors.getString("accent"))
-    val amber = hex(tokens.getString("amber"))
-    val line = hex(colors.getString("hairline")).copy(alpha = tokens.getDouble("hairlineOpacity").toFloat())
-    val card = tokens.getJSONObject("radii").getInt("card").dp
-    val ticket = tokens.getJSONObject("radii").getInt("ticket").dp
-    val sideTicket = tokens.getJSONObject("radii").getInt("sideTicket").dp
+    val paper = if (isCinema) cinema.paper else token(colors.getString("background"))
+    val surface = if (isCinema) cinema.surface.top else token(colors.getString("surface"))
+    val ink = if (isCinema) cinema.ink else token(colors.getString("ink"))
+    val muted = if (isCinema) cinema.muted else token(colors.getString("muted"))
+    val accent = if (isCinema) cinema.accent else token(colors.getString("accent"))
+    val amber = if (isCinema) cinema.amber else token(tokens.getString("amber"))
+    val line = if (isCinema) cinema.divider else token(colors.getString("hairline")).copy(alpha = tokens.getDouble("hairlineOpacity").toFloat())
+    val controlRadius = if (isCinema) 8.dp else 12.dp
+    val posterRadius = if (isCinema) 0.dp else 10.dp
+    val card = if (isCinema) 12.dp else tokens.getJSONObject("radii").getInt("card").dp
+    val ticket = if (isCinema) 0.dp else tokens.getJSONObject("radii").getInt("ticket").dp
+    val sideTicket = if (isCinema) 0.dp else tokens.getJSONObject("radii").getInt("sideTicket").dp
     val ticketTitle = tokens.getJSONObject("fontSizes").getInt("ticketTitle").sp
     val ticketField = tokens.getJSONObject("fontSizes").getInt("ticketField").sp
     val small = tokens.getJSONObject("fontSizes").getDouble("eyebrow").sp
@@ -106,19 +126,19 @@ class Palette(tokens: JSONObject, val dark: Boolean) {
     val tracking = tokens.getJSONObject("typography").getJSONObject("eyebrow").getDouble("tracking").sp
 }
 
-private val LocalPalette = staticCompositionLocalOf<Palette> { error("JournalTheme") }
+internal val LocalPalette = staticCompositionLocalOf<Palette> { error("JournalTheme") }
 val colors: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
 
 @Composable
-fun JournalTheme(dark: Boolean, content: @Composable () -> Unit) {
+fun JournalTheme(dark: Boolean, style: ThemeStyle = ThemeStyle.Paper, content: @Composable () -> Unit) {
     val assets = LocalContext.current.assets
     val tokens = remember { assets.open("tokens.json").bufferedReader().use { JSONObject(it.readText()) } }
-    val palette = remember(dark) { Palette(tokens, dark) }
+    val palette = remember(dark, style) { Palette(tokens, dark, style) }
     val scheme = remember(palette) {
         val base = if (dark) darkColorScheme() else lightColorScheme()
         base.copy(
-            primary = palette.accent, onPrimary = if (dark) palette.paper else Color.White,
-            primaryContainer = palette.accent, onPrimaryContainer = if (dark) palette.paper else Color.White,
+            primary = palette.accent, onPrimary = if (dark && !palette.isCinema) palette.paper else Color.White,
+            primaryContainer = palette.accent, onPrimaryContainer = if (dark && !palette.isCinema) palette.paper else Color.White,
             background = palette.paper, onBackground = palette.ink, surface = palette.surface,
             onSurface = palette.ink, onSurfaceVariant = palette.muted, surfaceContainer = palette.surface,
             surfaceContainerHigh = palette.surface, surfaceContainerHighest = palette.surface,
@@ -145,8 +165,9 @@ fun Chevron(tint: Color, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Modifier.toolbarPill(fill: Color = colors.surface.copy(alpha = .94f)): Modifier =
-    shadow(3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = .18f), spotColor = Color.Black.copy(alpha = .16f))
+fun Modifier.toolbarPill(focused: Boolean = false, fill: Color = colors.surface.copy(alpha = .94f)): Modifier =
+    if (colors.isCinema) recessedWell(rowShape, focused)
+    else shadow(3.dp, CircleShape, ambientColor = Color.Black.copy(alpha = .18f), spotColor = Color.Black.copy(alpha = .16f))
         .background(fill).border(.8.dp, colors.line, CircleShape)
 
 @Composable
@@ -168,12 +189,28 @@ fun Eyebrow(text: String, color: Color = colors.muted) {
 
 @Composable
 fun Wordmark(compact: Boolean = false) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("影见", color = colors.ink, fontWeight = FontWeight.Black, fontSize = if (compact) 26.sp else 38.sp,
+    val bar = compact && colors.isCinema
+    val fit = if (bar) Modifier.layout { measurable, constraints ->
+        val logo = measurable.measure(Constraints())
+        val scale = minOf(1f, constraints.maxWidth.toFloat() / logo.width, constraints.maxHeight.toFloat() / logo.height)
+        layout((logo.width * scale).roundToInt(), (logo.height * scale).roundToInt()) {
+            logo.placeWithLayer(0, 0) {
+                transformOrigin = TransformOrigin(0f, 0f)
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+    } else Modifier
+    Row(fit, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (bar) 6.dp else 12.dp)) {
+        val lettering = LocalTextStyle.current
+        Text("影见", style = lettering, color = if (bar) colors.cinema.chromeBar.content else colors.ink,
+            fontWeight = FontWeight.Black, fontSize = if (bar) 22.sp else if (compact) 26.sp else 38.sp,
             letterSpacing = (-1).sp, maxLines = 1)
-        Box(Modifier.height(if (compact) 22.dp else 30.dp).width(1.5.dp).background(colors.accent))
+        Box(Modifier.height(if (compact) 22.dp else 30.dp).width(1.5.dp)
+            .background(colors.accent))
         Text("CINEMA\nJOURNAL", fontSize = if (compact) 8.sp else 10.sp, lineHeight = if (compact) 11.sp else 14.sp,
-            color = colors.accent, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            style = lettering, color = if (bar) colors.cinema.chromeIcon else colors.accent,
+            fontWeight = FontWeight.Bold, letterSpacing = if (bar) 1.sp else 3.sp)
     }
 }
 
@@ -231,7 +268,9 @@ fun Badge(
     val color = if (onBlack) Color.White else if (colors.dark) {
         lerp(tint, Color.White, .5f)
     } else lerp(tint, Color.Black, .19f)
-    val field = if (onBlack) Modifier.border(.8.dp, Color.White.copy(alpha = .42f), CircleShape)
+    val field = if (colors.isCinema) Modifier.tactileSurface(
+        if (onBlack) colors.cinema.stage else colors.cinema.control, chipShape, elevation = 1.dp)
+        else if (onBlack) Modifier.border(.8.dp, Color.White.copy(alpha = .42f), CircleShape)
         else Modifier.background(tint.copy(alpha = .13f), CircleShape)
     Row(Modifier.heightIn(min = 20.dp).then(field)
         .padding(horizontal = 6.dp, vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {

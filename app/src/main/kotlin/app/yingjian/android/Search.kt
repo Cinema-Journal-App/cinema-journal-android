@@ -75,7 +75,7 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
     val showDismiss = dismissKeyboard && active
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = if (showDismiss) 14.dp else 16.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.weight(1f).toolbarPill().heightIn(min = if (dismissKeyboard) 48.dp else 46.dp)
+        Row(Modifier.weight(1f).toolbarPill(focused = active).heightIn(min = if (dismissKeyboard) 48.dp else 46.dp)
             .padding(start = 14.dp, end = 3.dp), verticalAlignment = Alignment.CenterVertically) {
             BarSymbol.Search.Draw(Modifier.size(20.dp))
             BasicTextField(value, change, Modifier.weight(1f).focusRequester(requester).testTag(tag)
@@ -90,17 +90,17 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
                         inner()
                     }
                 })
-            if (value.isNotEmpty()) IconButton({ change(""); requester.requestFocus() }, Modifier.size(40.dp)) {
+            if (value.isNotEmpty()) IconButton({ change(""); requester.requestFocus() }, Modifier.size(40.dp), shape = iconButtonShape) {
                 BarSymbol.Close.Draw(Modifier.size(18.dp).semantics { contentDescription = "清空输入" }, colors.muted)
             }
-            if (submit != null) TextButton(run, enabled = value.isNotBlank(), modifier = Modifier.testTag("submitQuery")) {
+            if (submit != null) JournalTextButton(run, enabled = value.isNotBlank(), modifier = Modifier.testTag("submitQuery")) {
                 Text("搜索")
             }
         }
         if (showDismiss) {
             // 按钮就在页面取样层内，使用纸面底色，避免把自身阴影再次模糊。
             CompositionLocalProvider(LocalContentBackdrop provides null) {
-                BarButton(BarSymbol.Close, "收起键盘", { manager.clearFocus() }, Modifier.testTag("endSearch"))
+                BarButton(BarSymbol.Close, "收起键盘", { manager.clearFocus() }, Modifier.testTag("endSearch"), tint = colors.ink)
             }
         }
     }
@@ -109,10 +109,11 @@ fun QueryField(value: String, prompt: String, tag: String, change: (String) -> U
 
 @Composable
 private fun FilterChip(label: String, active: Boolean, tag: String, menu: Boolean = false, click: () -> Unit) {
-    val tint = if (active) colors.accent else colors.ink
-    Row(Modifier.heightIn(min = 44.dp).testTag(tag).pillClick(onClick = click)
-        .background(if (active) tint.copy(alpha = .14f) else colors.surface)
-        .border(1.dp, if (active) tint.copy(alpha = .46f) else colors.line, CircleShape)
+    val tint = if (active && colors.isCinema) colors.cinema.accentControl.content
+        else if (active) colors.accent else colors.ink
+    Row(Modifier.heightIn(min = 44.dp).testTag(tag).pillClick(keyActive = active, onClick = click)
+        .then(if (colors.isCinema) Modifier else Modifier.background(if (active) tint.copy(alpha = .14f) else colors.surface)
+                .border(1.dp, if (active) tint.copy(alpha = .46f) else colors.line, CircleShape))
         .padding(horizontal = 11.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         if (tag == "filter-排序") JournalImage("action_sort", "", Modifier.size(13.dp), tint)
@@ -178,11 +179,11 @@ private fun Filters(library: Library, session: SearchSession) {
             session.filter = f.copy(sort = sorts.entries.first { it.value == label }.key)
         }
         if (f.filtered) IconButton({ manager.clearFocus(); session.filter = SearchFilter(query = f.query) },
-            Modifier.testTag("resetFilters")) {
+            Modifier.testTag("resetFilters"), shape = iconButtonShape) {
             BarSymbol.Close.Draw(Modifier.size(18.dp).semantics { contentDescription = "重置筛选" }, colors.muted)
         }
     }
-    HorizontalDivider(color = colors.line)
+    EmbossedDivider(color = colors.line)
 }
 
 @Composable
@@ -210,7 +211,7 @@ fun SearchScreen(ui: JournalState, model: JournalModel) {
     val session = model.search
     val f = session.filter
     val results = session.results
-    Column(Modifier.fillMaxSize().background(colors.paper)) {
+    Column(Modifier.fillMaxSize().cinemaCanvas()) {
         ToolHeader("搜索与筛选", model) {
             BarButton(if (ui.tickets) BarSymbol.Grid else BarSymbol.Ticket,
                 if (ui.tickets) "切换为海报墙" else "切换为票根卡片", model::toggleLayout, Modifier.testTag("resultLayout"))
@@ -239,7 +240,7 @@ fun SearchScreen(ui: JournalState, model: JournalModel) {
                     verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
                     BarSymbol.Search.Draw(Modifier.size(40.dp), colors.muted)
                     Text("没有符合条件的记录", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                    TextButton({ session.filter = SearchFilter() }, Modifier.testTag("resetAll")) {
+                    JournalTextButton({ session.filter = SearchFilter() }, Modifier.testTag("resetAll")) {
                         Text("重置搜索与筛选")
                     }
                 }
@@ -270,16 +271,18 @@ internal fun ResultGrid(results: Results, ui: JournalState, model: JournalModel,
             if (results.cinemas.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Eyebrow("影院")
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(colors.card)).background(colors.surface)) {
+                    Column(Modifier.fillMaxWidth().journalCard(RoundedCornerShape(colors.card))) {
                         results.cinemas.forEachIndexed { i, c ->
-                            if (i > 0) HorizontalDivider(Modifier.padding(start = 66.dp), color = colors.line)
+                            if (i > 0) EmbossedDivider(Modifier
+                                .padding(if (colors.isCinema) cinemaVenueDivider else PaddingValues(start = 66.dp)), color = colors.line)
                             Row(Modifier.fillMaxWidth().testTag("cinema-${c.name}").clip(rowShape).clickable {
                                 manager.clearFocus(); model.cinema("${c.region}\n${c.name}")
-                            }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically,
+                            }.padding(if (colors.isCinema) cinemaRowPadding
+                                else PaddingValues(horizontal = 14.dp, vertical = 11.dp)), verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 val logo = library.byId[c.id]?.print?.chainLogo
-                                if (logo != null) JournalImage(logo, c.name, Modifier.size(40.dp))
-                                else TicketMark(Modifier.size(36.dp), colors.accent)
+                                if (logo != null) JournalImage(logo, c.name, Modifier.size(if (colors.isCinema) 42.dp else 40.dp))
+                                else TicketMark(Modifier.size(if (colors.isCinema) 42.dp else 36.dp), colors.accent)
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(c.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = colors.ink)
                                     Text("${c.region.ifEmpty { "城市未填" }} · 去过 ${c.visits} 次", fontSize = 12.sp, color = colors.muted)
@@ -297,7 +300,8 @@ internal fun ResultGrid(results: Results, ui: JournalState, model: JournalModel,
             }
             items(ids, key = { it }) { id ->
                 val film = library.byId.getValue(id)
-                val tile = Modifier.fillMaxWidth().padding(bottom = if (tickets) 18.dp else 22.dp)
+                val tile = Modifier.fillMaxWidth()
+                    .padding(bottom = if (tickets && colors.isCinema) 14.dp else if (tickets) 18.dp else 22.dp)
                     .testTag("result-$id")
                 val open = {
                     manager.clearFocus()
