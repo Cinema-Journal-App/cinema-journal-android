@@ -32,6 +32,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.*
 
 internal fun wallSlots(count: Int, width: Float): List<Offset> {
@@ -177,23 +178,94 @@ private fun Modifier.panWall(camera: WallCamera, reduced: Boolean) = pointerInpu
     }
 }
 
+// 主墙贴近侧栏或挖孔的一侧羽化隐入共享背景，避免海报被硬边界截断。
+internal fun Modifier.wallEdgeFade(left: Boolean, right: Boolean, top: Boolean, bottom: Boolean): Modifier {
+    if (!left && !right && !top && !bottom) return this
+    return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+        drawContent()
+        val fadeX = minOf((size.width * .18f).coerceIn(28.dp.toPx(), 56.dp.toPx()), size.width / 2f)
+        val fadeY = minOf((size.height * .14f).coerceIn(22.dp.toPx(), 44.dp.toPx()), size.height / 2f)
+        if (left && fadeX > 0f) drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                .28f to Color.Black.copy(.22f),
+                .60f to Color.Black.copy(.68f),
+                .85f to Color.Black.copy(.93f),
+                1f to Color.Black,
+                startX = 0f, endX = fadeX
+            ),
+            topLeft = Offset.Zero, size = Size(fadeX, size.height), blendMode = BlendMode.DstIn
+        )
+        if (right && fadeX > 0f) drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Black,
+                .15f to Color.Black.copy(.93f),
+                .40f to Color.Black.copy(.68f),
+                .72f to Color.Black.copy(.22f),
+                1f to Color.Transparent,
+                startX = size.width - fadeX, endX = size.width
+            ),
+            topLeft = Offset(size.width - fadeX, 0f), size = Size(fadeX, size.height), blendMode = BlendMode.DstIn
+        )
+        if (top && fadeY > 0f) drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                .28f to Color.Black.copy(.22f),
+                .60f to Color.Black.copy(.68f),
+                .85f to Color.Black.copy(.93f),
+                1f to Color.Black,
+                startY = 0f, endY = fadeY
+            ),
+            topLeft = Offset.Zero, size = Size(size.width, fadeY), blendMode = BlendMode.DstIn
+        )
+        if (bottom && fadeY > 0f) drawRect(
+            Brush.verticalGradient(
+                0f to Color.Black,
+                .15f to Color.Black.copy(.93f),
+                .40f to Color.Black.copy(.68f),
+                .72f to Color.Black.copy(.22f),
+                1f to Color.Transparent,
+                startY = size.height - fadeY, endY = size.height
+            ),
+            topLeft = Offset(0f, size.height - fadeY), size = Size(size.width, fadeY), blendMode = BlendMode.DstIn
+        )
+    }
+}
+
 @Composable
 private fun WallTiles(
     films: List<Film>, camera: WallCamera, width: Dp, hidden: Film?, reduced: Boolean, active: Boolean,
+    fadeLeft: Boolean, fadeRight: Boolean, fadeTop: Boolean, fadeBottom: Boolean,
     inspect: (Film, WallProjection) -> Unit
 ) {
     val catalog = LocalFilms.current
     val visible by remember(camera) { derivedStateOf { camera.visible(1f) } }
+    // 拖动与静置期间按当前中心持续从磁盘预热外圈海报，减少滚入视野时的解码空窗。
+    LaunchedEffect(camera, active) {
+        if (!active) return@LaunchedEffect
+        snapshotFlow { camera.nearest }.collectLatest {
+            val around = camera.visible(3f).sortedBy { camera.project(it).u }
+            coroutineScope {
+                for (i in around.take(28)) {
+                    val path = films[i].poster?.poster ?: continue
+                    if (catalog.thumbnail(path, 342) == null) {
+                        launch { catalog.warm(path, 342) }
+                    }
+                }
+            }
+        }
+    }
     LaunchedEffect(camera, active, camera.moving) {
         if (active && !camera.moving) {
             val outside = camera.visible(3f).filter { it !in visible }.sortedBy { camera.project(it).u }
-            for (i in outside.take(8)) {
+            for (i in outside.take(12)) {
                 val path = films[i].poster?.poster ?: continue
                 if (catalog.thumbnail(path, 342) == null) catalog.image(path, 342) {}
             }
         }
     }
-    Box(Modifier.fillMaxSize().testTag("coverWall").panWall(camera, reduced)
+    Box(Modifier.fillMaxSize().clipToBounds().wallEdgeFade(fadeLeft, fadeRight, fadeTop, fadeBottom)
+        .testTag("coverWall").panWall(camera, reduced)
         .then(if (hidden == null) Modifier else Modifier.clearAndSetSemantics {}), contentAlignment = Alignment.Center) {
         for (i in visible) {
             val film = films[i]
@@ -215,7 +287,8 @@ private fun WallTiles(
                         drawContent()
                         drawRect(Color.Black, alpha = lens.dim)
                     }) {
-                    Poster(film, Modifier.fillMaxSize(), width * .08f, 0.dp, if (lens.u < .65f) 500 else 342)
+                    // 海报墙单卡最大约 132 dp，统一使用 342 档位，避免经过中心时反复切换尺寸并挤占内存缓存。
+                    Poster(film, Modifier.fillMaxSize(), width * .08f, 0.dp, 342)
                     if (film.upcoming) Text("待看", Modifier.align(Alignment.TopEnd).padding(4.dp)
                         .background(colors.amber, CircleShape).padding(horizontal = 5.dp, vertical = 2.dp),
                         color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 12.sp)
@@ -258,8 +331,13 @@ internal fun CoverWall(
     }.focusRequester(focus).focusable()) {
         val stub = coverStubBounds()
         val backdrop = rememberHazeState()
-        val insets = WindowInsets.displayCutout.union(WindowInsets.captionBar).union(WindowInsets.navigationBarsIgnoringVisibility)
+        val cutout = WindowInsets.displayCutout
+        val insets = cutout.union(WindowInsets.captionBar).union(WindowInsets.navigationBarsIgnoringVisibility)
         val density = LocalDensity.current
+        val fadeLeft = cutout.getLeft(density, LayoutDirection.Ltr) > 0
+        val fadeRight = cutout.getRight(density, LayoutDirection.Ltr) > 0
+        val fadeTop = cutout.getTop(density) > 0
+        val fadeBottom = cutout.getBottom(density) > 0
         val stage = with(density) {
             Size((constraints.maxWidth - insets.getLeft(this, LayoutDirection.Ltr) - insets.getRight(this, LayoutDirection.Ltr)).toFloat().coerceAtLeast(1f),
                 (constraints.maxHeight - insets.getTop(this) - insets.getBottom(this)).toFloat().coerceAtLeast(1f))
@@ -284,15 +362,13 @@ internal fun CoverWall(
                 ScreeningBackdrop(inspected ?: film, reduced, Modifier.matchParentSize())
                 BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(insets).clipToBounds(),
                     contentAlignment = Alignment.Center) {
-                    WallTiles(films, camera, width, inspected, reduced, active && activePage) { chosen, lens ->
+                    WallTiles(films, camera, width, inspected, reduced, active && activePage,
+                        fadeLeft, fadeRight, fadeTop, fadeBottom) { chosen, lens ->
                         origin = lens
                         ticket = chosen
                         onBackId(chosen.id)
                     }
-                    if (inspected != null) {
-                        val card = minOf(maxWidth * .67f, (maxHeight - 104.dp).coerceAtLeast(150.dp) / 1.5f, 240.dp)
-                        WallTicket(inspected, origin, width, card, progress, reduced, dismiss)
-                    } else if (stub == null) {
+                    if (inspected == null && stub == null) {
                         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                             .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(.85f))))
                             .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 10.dp),
@@ -301,6 +377,15 @@ internal fun CoverWall(
                                 fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(film.fullDate, color = colors.amber, fontSize = 11.sp, fontFamily = mono, maxLines = 1)
                         }
+                    }
+                }
+                if (inspected != null) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(.76f * progress))
+                        .clickable(interactionSource = null, indication = null, onClickLabel = "翻回海报", onClick = dismiss))
+                    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(insets),
+                        contentAlignment = Alignment.Center) {
+                        val card = minOf(maxWidth * .67f, (maxHeight - 104.dp).coerceAtLeast(150.dp) / 1.5f, 240.dp)
+                        WallTicket(inspected, origin, width, card, progress, reduced, dismiss)
                     }
                 }
             }
@@ -326,8 +411,6 @@ private fun BoxScope.WallTicket(
 ) {
     val flip = progress * 180f
     val remaining = 1f - progress
-    Box(Modifier.matchParentSize().background(Color.Black.copy(.76f * progress))
-        .clickable(interactionSource = null, indication = null, onClickLabel = "翻回海报", onClick = dismiss))
     Box(Modifier.size(card, card * 1.5f).graphicsLayer {
         val offset = origin?.offset ?: Offset.Zero
         translationX = offset.x * remaining

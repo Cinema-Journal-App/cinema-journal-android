@@ -43,14 +43,16 @@ fun Poster(
     film: Film, modifier: Modifier, radius: Dp = 10.dp, shadow: Dp = 6.dp,
     size: Int = 342, surface: Modifier = Modifier
 ) {
+    val path = film.poster?.poster
+    val loaded = rememberCoverLoad(path, size)
     val shape = RoundedCornerShape(radius)
     val cover = modifier.shadow(shadow, shape, clip = true)
         .background(Brush.verticalGradient(listOf(hex(film.topColor), hex(film.bottomColor))))
         .border(.6.dp, Color.White.copy(alpha = .12f), shape)
         .then(surface)
         .clearAndSetSemantics { contentDescription = film.record.title }
-    Box(cover.posterLettering(film)) {
-        CoverImage(film.poster?.poster, size, Modifier.matchParentSize())
+    Box(if (loaded.fallback) cover.posterLettering(film) else cover) {
+        loaded.bitmap?.let { CoverBitmap(it, path.orEmpty(), size, Modifier.matchParentSize()) }
     }
 }
 

@@ -30,23 +30,41 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
+internal data class CoverLoad(val bitmap: Bitmap?, val fallback: Boolean)
+
 @Composable
-internal fun rememberCover(path: String?, width: Int): Bitmap? {
-    if (path.isNullOrBlank()) return null
+internal fun rememberCoverLoad(path: String?, width: Int): CoverLoad {
+    if (path.isNullOrBlank()) return CoverLoad(null, true)
     val catalog = LocalFilms.current
-    var photo by remember(path, width) { mutableStateOf(catalog.thumbnail(path, width)) }
-    LaunchedEffect(path, width) { catalog.image(path, width) { photo = it } }
-    return photo
+    // 切换目标清晰度时保留当前已显示的位图，不回退到空白或文字占位。
+    var photo by remember(path) { mutableStateOf(catalog.thumbnail(path, width)) }
+    var localMiss by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path, width) {
+        catalog.image(path, width, onLocalMiss = { localMiss = true }) {
+            photo = it
+            localMiss = false
+        }
+    }
+    return CoverLoad(photo, photo == null && localMiss)
+}
+
+@Composable
+internal fun rememberCover(path: String?, width: Int): Bitmap? =
+    rememberCoverLoad(path, width).bitmap
+
+@Composable
+internal fun CoverBitmap(picture: Bitmap, path: String, width: Int, modifier: Modifier, backdrop: Boolean = false) {
+    val bitmap = remember(picture, backdrop) {
+        if (backdrop) picture.scale(6, 9) else picture
+    }
+    Image(bitmap.asImageBitmap(), null, if (backdrop) modifier else modifier.testTag("poster-$width$path"),
+        contentScale = ContentScale.Crop)
 }
 
 @Composable
 fun CoverImage(path: String?, width: Int, modifier: Modifier, backdrop: Boolean = false) {
     rememberCover(path, width)?.let { picture ->
-        val bitmap = remember(picture, backdrop) {
-            if (backdrop) picture.scale(6, 9) else picture
-        }
-        Image(bitmap.asImageBitmap(), null, if (backdrop) modifier else modifier.testTag("poster-$width$path"),
-            contentScale = ContentScale.Crop)
+        CoverBitmap(picture, path.orEmpty(), width, modifier, backdrop)
     }
 }
 

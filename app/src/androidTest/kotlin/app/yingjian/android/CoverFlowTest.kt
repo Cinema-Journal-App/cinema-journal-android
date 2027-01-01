@@ -3,14 +3,22 @@ package app.yingjian.android
 import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.text.TextLayoutResult
@@ -20,6 +28,7 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.*
 import org.junit.Assert.*
@@ -407,5 +416,47 @@ class CoverFlowTest {
         assertEquals(CoverHandoff.Detail to "p01", coverHandoffTarget(CoverMode.Flow, "p01", "p02"))
         assertEquals(CoverHandoff.Detail to "p02", coverHandoffTarget(CoverMode.Wall, "p01", "p02"))
         assertEquals(CoverHandoff.Home to null, coverHandoffTarget(CoverMode.Wall, "p01", null))
+    }
+
+    @Test fun wallEdgeFadeSoftensCutoutBoundary() {
+        Assume.assumeTrue(android.os.Build.VERSION.SDK_INT >= 26)
+        snapshot.writeText(sample.toString())
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            node("feed")
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    Box(Modifier.size(280.dp, 200.dp).background(Color.Black).testTag("wallFadeBox")) {
+                        Box(Modifier.fillMaxSize().wallEdgeFade(left = true, right = false, top = false, bottom = false)
+                            .background(Color.White))
+                    }
+                }
+            }
+            val bmp = node("wallFadeBox").captureToImage().asAndroidBitmap()
+            val y = bmp.height / 2
+            val edge = bmp.getPixel(1, y) and 255
+            val mid = bmp.getPixel((bmp.width * .09f).toInt(), y) and 255
+            val center = bmp.getPixel(bmp.width / 2, y) and 255
+            assertTrue("侧栏边缘应平滑淡出: edge=$edge mid=$mid center=$center",
+                edge < 30 && mid in 40..220 && center > 240)
+        }
+    }
+
+    @Test fun wallDiskWarmPopulatesCacheWithoutLocalMiss() {
+        val posters = File(app.cacheDir, "Posters")
+        val file = File(posters, "w342/warm_test.png").apply { parentFile?.mkdirs() }
+        try {
+            val sample = Bitmap.createBitmap(16, 24, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }
+            file.outputStream().use { sample.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val catalog = FilmCatalog.shared(app.cacheDir)
+            runBlocking { catalog.warm("/warm_test.png", 342) }
+            assertNotNull(catalog.thumbnail("/warm_test.png", 342))
+            var missed = false
+            var got: Bitmap? = null
+            runBlocking { catalog.image("/warm_test.png", 342, onLocalMiss = { missed = true }) { got = it } }
+            assertFalse(missed)
+            assertNotNull(got)
+        } finally {
+            file.delete()
+        }
     }
 }

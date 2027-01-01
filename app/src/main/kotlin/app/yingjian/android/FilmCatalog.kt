@@ -128,8 +128,12 @@ class FilmCatalog private constructor(cache: File) {
     private val artDir = File(cache, "Posters")
     private val requests = mutableMapOf<Pair<String, String>, Deferred<String>>()
     private val pictures = mutableMapOf<String, Deferred<Bitmap?>>()
+    private val decodes = mutableMapOf<String, Deferred<Pair<Int, Bitmap>?>>()
     private val downloads = Semaphore(4)
-    private val memory = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
+    private val localDecodes = Semaphore(3)
+    private val memory = object : LruCache<String, Bitmap>(
+        (Runtime.getRuntime().maxMemory() / 6).coerceIn(24L * 1024 * 1024, 64L * 1024 * 1024).toInt()
+    ) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
@@ -204,23 +208,57 @@ class FilmCatalog private constructor(cache: File) {
         .let { if (it.isNull("imdbID")) null else it.getString("imdbID") }
 
     fun thumbnail(path: String, width: Int): Bitmap? =
-        memory["w$width$path"] ?: memory["w342$path"] ?: memory["w500$path"]
+        memory["w$width$path"] ?: memory["w342$path"] ?: memory["w500$path"] ?: memory["w154$path"]
 
-    suspend fun image(path: String, width: Int, show: (Bitmap) -> Unit) {
-        if (!path.startsWith('/') || '/' in path.drop(1)) return
-        val name = "w$width$path"
-        memory[name]?.let { show(it); return }
-        val local = withContext(Dispatchers.IO) {
-            listOf(width, 342, 500, 154).distinct().firstNotNullOfOrNull { size ->
-                val file = File(artDir, "w$size$path")
-                if (!file.exists()) null else BitmapFactory.decodeFile(file.path)?.let { size to it }
+    private fun cachedAtLeast(path: String, width: Int): Bitmap? =
+        listOf(width, 342, 500).firstNotNullOfOrNull { size ->
+            if (size >= width) memory["w$size$path"] else null
+        }
+
+    private suspend fun decodeLocal(path: String, width: Int): Pair<Int, Bitmap>? {
+        val key = "w$width$path"
+        val job = synchronized(decodes) {
+            decodes.getOrPut(key) {
+                scope.async {
+                    try {
+                        localDecodes.withPermit {
+                            withContext(Dispatchers.IO) {
+                                listOf(width, 342, 500, 154).distinct().firstNotNullOfOrNull { size ->
+                                    val file = File(artDir, "w$size$path")
+                                    if (!file.exists()) null
+                                    else BitmapFactory.decodeFile(file.path)?.let {
+                                        memory.put("w$size$path", it)
+                                        size to it
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        synchronized(decodes) { decodes.remove(key) }
+                    }
+                }
             }
         }
+        return job.await()
+    }
+
+    suspend fun warm(path: String, width: Int) {
+        if (!path.startsWith('/') || '/' in path.drop(1)) return
+        if (cachedAtLeast(path, width) != null) return
+        decodeLocal(path, width)
+    }
+
+    suspend fun image(path: String, width: Int, onLocalMiss: () -> Unit = {}, show: (Bitmap) -> Unit) {
+        if (!path.startsWith('/') || '/' in path.drop(1)) return
+        cachedAtLeast(path, width)?.let { show(it); return }
+        val local = decodeLocal(path, width)
         if (local != null) {
-            memory.put("w${local.first}$path", local.second)
             show(local.second)
             if (local.first >= width) return
+        } else {
+            onLocalMiss()
         }
+        val name = "w$width$path"
         val job = pictures.getOrPut(name) {
             scope.async {
                 try {

@@ -226,7 +226,8 @@ internal fun Detail(ui: JournalState, model: JournalModel, reduce: Boolean, moti
                     if (!click || isClickExit || source == null) DetailFrame.Identity
                     else {
                         val start = if (source.endCornerPx == 0f) ticketLift else 0f
-                        if (elapsed < start) DetailFrame.Identity.copy(alpha = 0f)
+                        // 首帧详情海报尚未完成测量，过渡海报还未挂载；纸面等到过渡海报就位且进度开始推进后再显现。
+                        if (poster == null || elapsed <= start) DetailFrame.Identity.copy(alpha = 0f)
                         else detailEntryPaperFrame(
                             landingCurve.transform(elapsed.segment(start, .85f)), source.rect.translate(-pageOriginRest),
                             source.cornerPx, IntSize(size.width.toInt(), size.height.toInt())

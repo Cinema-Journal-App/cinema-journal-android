@@ -1839,4 +1839,74 @@ class PredictiveBackTest {
         assertEquals("", model.forms.config.url)
         assertNotEquals(draft, model.keys.sync?.url)
     }
+
+    @Test fun featuredEntryDoesNotFlashOnFirstFrame() {
+        Assume.assumeTrue(motion && android.os.Build.VERSION.SDK_INT >= 26)
+        compose.runOnIdle { model.changeTheme(Appearance.Light) }
+        settle()
+        val id = model.state.value.shelf!!.library.featured.first().id
+        val film = model.state.value.shelf!!.library.byId.getValue(id)
+        val hero = node("featured-$id")
+        val heroRect = hero.fetchSemanticsNode().boundsInRoot
+        val posterRect = compose.onNode(
+            hasContentDescription(film.record.title) and hasAnyAncestor(hasTestTag("featured-$id")),
+            useUnmergedTree = true
+        ).fetchSemanticsNode().boundsInRoot
+        val before = compose.onRoot().captureToImage().asAndroidBitmap()
+        fun maxRegionDiff(frame: android.graphics.Bitmap, rect: Rect, inset: Float = .2f): Int {
+            val l = (rect.left + rect.width * inset).roundToInt()
+            val r = (rect.right - rect.width * inset).roundToInt()
+            val t = (rect.top + rect.height * inset).roundToInt()
+            val b = (rect.bottom - rect.height * inset).roundToInt()
+            var maxDiff = 0
+            for (y in t until b step 4) {
+                for (x in l until r step 4) {
+                    val p0 = before.getPixel(x, y)
+                    val p1 = frame.getPixel(x, y)
+                    for (s in 0..16 step 8) {
+                        val d = kotlin.math.abs((p0 shr s and 255) - (p1 shr s and 255))
+                        if (d > maxDiff) maxDiff = d
+                    }
+                }
+            }
+            return maxDiff
+        }
+        compose.runOnIdle { model.open(id, featured = true) }
+        val posterDiffs = mutableListOf<Int>()
+        val bannerDiffs = mutableListOf<Int>()
+        val rightBanner = Rect(posterRect.right + 20f, heroRect.top, heroRect.right, heroRect.bottom)
+        repeat(3) {
+            val frame = compose.onRoot().captureToImage().asAndroidBitmap()
+            posterDiffs += maxRegionDiff(frame, posterRect)
+            bannerDiffs += maxRegionDiff(frame, rightBanner, inset = .25f)
+            compose.mainClock.advanceTimeByFrame()
+        }
+        assertTrue("首页轮播进场首帧海报闪烁: poster=$posterDiffs banner=$bannerDiffs",
+            posterDiffs[0] <= 24 && posterDiffs[1] <= 24 && bannerDiffs[0] <= 24 && bannerDiffs[1] <= 24)
+        settle()
+        assertTrue(has("detailRoot"))
+        node("back").performClick()
+        settle()
+
+        // 海报墙卡片在首帧同样不能先画出白纸再挂起飞海报。
+        val tileRect = tilePoster()
+        val beforeTile = compose.onRoot().captureToImage().asAndroidBitmap()
+        compose.runOnIdle { model.open("p02") }
+        compose.mainClock.advanceTimeByFrame()
+        val tileFrame1 = compose.onRoot().captureToImage().asAndroidBitmap()
+        var tileDiff = 0
+        for (y in (tileRect.top + tileRect.height * .2f).roundToInt() until (tileRect.bottom - tileRect.height * .2f).roundToInt() step 4) {
+            for (x in (tileRect.left + tileRect.width * .2f).roundToInt() until (tileRect.right - tileRect.width * .2f).roundToInt() step 4) {
+                val p0 = beforeTile.getPixel(x, y)
+                val p1 = tileFrame1.getPixel(x, y)
+                for (s in 0..16 step 8) {
+                    val d = kotlin.math.abs((p0 shr s and 255) - (p1 shr s and 255))
+                    if (d > tileDiff) tileDiff = d
+                }
+            }
+        }
+        assertTrue("海报墙进场首帧海报闪烁: diff=$tileDiff", tileDiff <= 24)
+        settle()
+        assertTrue(has("detailRoot"))
+    }
 }
