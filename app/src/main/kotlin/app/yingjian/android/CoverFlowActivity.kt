@@ -51,6 +51,8 @@ internal fun JournalActivity.onFlipCover(): Boolean {
 
 class CoverFlowActivity : JournalActivity() {
     private val prefs by lazy { getSharedPreferences("journal", MODE_PRIVATE) }
+    private val photos by lazy { TicketPhotos(applicationContext) }
+    private var photoRevision by mutableIntStateOf(0)
     private var reel by mutableStateOf<Screening?>(null)
     private var mode by mutableStateOf(CoverMode.Flow)
     private var wallFocusId: String? = null
@@ -81,6 +83,14 @@ class CoverFlowActivity : JournalActivity() {
                     if (current != null) {
                         key(current) {
                             val instant = reduced || reading
+                            val pickups = rememberUpcomingPickups(current.films, photos, photoRevision)
+                            var pickupId by remember { mutableStateOf<String?>(null) }
+                            val openPickup: (String?) -> Unit = { preferred ->
+                                val target = preferred?.takeIf { id -> pickups.any { it.film.id == id } }
+                                    ?: pickups.firstOrNull()?.film?.id
+                                if (target != null) pickupId = target
+                            }
+                            val hasPickup = pickups.isNotEmpty()
                             AnimatedContent(mode, transitionSpec = {
                                 if (instant) EnterTransition.None togetherWith ExitTransition.None
                                 else {
@@ -95,14 +105,25 @@ class CoverFlowActivity : JournalActivity() {
                                             wallFocusId = current.order[current.center].id
                                             wallBackId = null
                                             mode = CoverMode.Wall
-                                        })
+                                        }, onPickup = if (hasPickup) ({ openPickup(current.order[current.center].id) }) else null)
                                 } else {
                                     CoverWall(current.order, wallFocusId, wallBackId, instant, mode == page,
-                                        ::finish, ::openDetail, ::openHome, { wallFocusId = it }, { wallBackId = it }) {
+                                        ::finish, ::openDetail, ::openHome, { wallFocusId = it }, { wallBackId = it },
+                                        onPickup = if (hasPickup) ({ openPickup(wallBackId ?: wallFocusId) }) else null) {
                                         current.centerOn(wallBackId ?: wallFocusId)
                                         mode = CoverMode.Flow
                                     }
                                 }
+                            }
+                            pickupId?.let { id ->
+                                PickupDialog(
+                                    pickups = pickups,
+                                    initialId = id,
+                                    photos = photos,
+                                    revision = photoRevision,
+                                    compact = true,
+                                    onDismiss = { pickupId = null }
+                                )
                             }
                         }
                     } else {
@@ -126,6 +147,7 @@ class CoverFlowActivity : JournalActivity() {
 
     override fun onStart() {
         super.onStart()
+        photoRevision++
         load()
     }
 

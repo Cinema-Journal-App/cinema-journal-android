@@ -139,7 +139,7 @@ class Screening(val films: List<Film>, start: String?, random: Boolean) {
 internal fun ScreeningScreen(
     reel: Screening, reduced: Boolean, reading: Boolean, onExit: () -> Unit,
     activePage: Boolean = true, onDetail: ((String) -> Unit)? = null, onHome: (() -> Unit)? = null,
-    onSwitchWall: (() -> Unit)? = null
+    onSwitchWall: (() -> Unit)? = null, onPickup: (() -> Unit)? = null
 ) {
     val cover = onDetail != null
     val view = LocalView.current
@@ -267,12 +267,15 @@ internal fun ScreeningScreen(
                     }
                 }
             }
-            AnimatedVisibility(reel.visible, Modifier.align(Alignment.TopEnd)
+            Row(Modifier.align(Alignment.TopEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.union(WindowInsets.statusBarsIgnoringVisibility))
                 .padding(end = 14.dp, top = 4.dp),
-                enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
-                CoverButton("closePlay", "退出放映", onExit) {
-                    BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White)
+                verticalAlignment = Alignment.CenterVertically) {
+                if (onPickup != null) CoverPickupButton(onPickup)
+                AnimatedVisibility(reel.visible, enter = fadeIn(tween(fade)), exit = fadeOut(tween(fade))) {
+                    CoverButton("closePlay", "退出放映", onExit) {
+                        BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White)
+                    }
                 }
             }
             AnimatedVisibility(reel.visible, Modifier.align(Alignment.BottomCenter)

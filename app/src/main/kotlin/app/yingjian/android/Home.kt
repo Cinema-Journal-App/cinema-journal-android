@@ -364,6 +364,8 @@ fun Home(
     var anchor by rememberSaveable { mutableStateOf<String?>(null) }
     var previousColumns by rememberSaveable { mutableIntStateOf(0) }
     var actions by remember { mutableStateOf<Film?>(null) }
+    var pickupId by remember { mutableStateOf<String?>(null) }
+    val pickups = rememberUpcomingPickups(library.items, model.photos, ui.photoRevision)
     // 窗口顶栏在首页测量前就会显示，返回时直接读取最新的片库和同步配置。
     val latest = rememberUpdatedState(ui)
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -428,7 +430,12 @@ fun Home(
                                     if (narrow) Counts(library, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), model)
                                     else Masthead(library, inlineTotals, model)
                                 }
-                                item("hero") { Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model, narrow) } }
+                                item("hero") {
+                                    Column {
+                                        HomePickupBanner(pickups, wide, narrow) { pickupId = it.film.id }
+                                        Box(Modifier.padding(top = 6.dp)) { Hero(shelf, wide, reducedMotion || destination != null, model, narrow) }
+                                    }
+                                }
                                 items(feed.rows, key = { it.key }, contentType = { it.films.isEmpty() }) { row ->
                                     if (row.films.isEmpty()) {
                                         YearHeading(row.year, wide, narrow, model, feed) { index ->
@@ -496,6 +503,17 @@ fun Home(
                     }
                 }
             }
+        }
+        pickupId?.let { id ->
+            PickupDialog(
+                pickups = pickups,
+                initialId = id,
+                photos = model.photos,
+                revision = ui.photoRevision,
+                compact = narrow,
+                onDetail = { model.open(it) },
+                onDismiss = { pickupId = null }
+            )
         }
     }
     actions?.let { film ->

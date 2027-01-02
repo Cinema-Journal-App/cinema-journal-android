@@ -16,6 +16,7 @@ class TicketPhotos(private val app: Context) {
     private val directory = File(app.noBackupFilesDir, "TicketPhotos")
     private val inbox = File(app.cacheDir, "IncomingTickets")
     fun file(id: String) = File(directory, Uri.encode(id) + ".jpg")
+    fun pickupCache(id: String) = File(directory, Uri.encode(id) + ".codes.json")
     fun ids() = directory.list().orEmpty().filter { it.endsWith(".jpg") }.map { Uri.decode(it.dropLast(4)) }
 
     fun summary(): String {
@@ -46,10 +47,12 @@ class TicketPhotos(private val app: Context) {
         try {
             tmp.outputStream().use { image.jpeg(it, 2000, 82) }
             if (!tmp.renameTo(file(id))) throw IOException()
+            pickupCache(id).delete()
         } finally { tmp.delete() }
     }
 
     fun remove(id: String) {
+        pickupCache(id).delete()
         val file = file(id)
         if (file.exists() && !file.delete()) throw IOException()
     }

@@ -435,6 +435,7 @@ private fun DetailPage(
 @Composable
 private fun TicketInfo(film: Film, model: JournalModel, revision: Int, remove: (Film) -> Unit, wide: Boolean = false, narrow: Boolean = false) {
     val align = if (wide) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center
+    val pickupCodes = rememberFilmPickupCodes(film, model.photos, revision)
     Text(film.record.title, color = colors.ink, fontSize = if (wide) 34.sp else if (narrow) 20.sp else 26.sp,
         lineHeight = if (wide) 41.sp else if (narrow) 25.sp else 33.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp,
         style = androidx.compose.ui.text.TextStyle(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading),
@@ -442,6 +443,7 @@ private fun TicketInfo(film: Film, model: JournalModel, revision: Int, remove: (
     if (film.posterCaption.isNotEmpty()) Text(film.posterCaption, Modifier.padding(top = 7.dp),
         color = colors.muted, fontSize = 13.sp, lineHeight = 18.sp, textAlign = align)
     Spacer(Modifier.height(if (narrow) 14.dp else 26.dp))
+    DetailPickupCard(film, model.photos, revision, pickupCodes)
     TicketStub(film)
     ArchivedTicketRow(model.photos, film.id, revision)
     Spacer(Modifier.height(18.dp))

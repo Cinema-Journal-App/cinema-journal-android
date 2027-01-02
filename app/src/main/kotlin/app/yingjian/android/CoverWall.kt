@@ -303,7 +303,8 @@ private fun WallTiles(
 internal fun CoverWall(
     films: List<Film>, startId: String?, backId: String?, reduced: Boolean, activePage: Boolean,
     onExit: () -> Unit, onDetail: (String) -> Unit, onHome: () -> Unit,
-    onFocus: (String) -> Unit, onBackId: (String?) -> Unit, onSwitchFlow: () -> Unit
+    onFocus: (String) -> Unit, onBackId: (String?) -> Unit,
+    onPickup: (() -> Unit)? = null, onSwitchFlow: () -> Unit
 ) {
     val view = LocalView.current
     val focus = remember { FocusRequester() }
@@ -360,7 +361,7 @@ internal fun CoverWall(
         CompositionLocalProvider(LocalContentBackdrop provides backdrop) {
             Box(Modifier.matchParentSize().hazeSource(backdrop)) {
                 ScreeningBackdrop(inspected ?: film, reduced, Modifier.matchParentSize())
-                BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(insets).clipToBounds(),
+                Box(Modifier.fillMaxSize().windowInsetsPadding(insets).clipToBounds(),
                     contentAlignment = Alignment.Center) {
                     WallTiles(films, camera, width, inspected, reduced, active && activePage,
                         fadeLeft, fadeRight, fadeTop, fadeBottom) { chosen, lens ->
@@ -398,6 +399,7 @@ internal fun CoverWall(
                 if (stub == null) CoverModeButton(CoverMode.Flow, onSwitchFlow)
                 if (backId != null) CoverLink("详情 ↗", "coverDetail", frosted = true) { onDetail(backId) }
                 Spacer(Modifier.weight(1f))
+                if (onPickup != null) CoverPickupButton(onPickup)
                 if (stub == null && backId == null) CoverLink("影见 ↗", "coverHome", frosted = true, onClick = onHome)
                 CoverButton("closePlay", "退出放映", onExit) { BarSymbol.Close.Draw(Modifier.size(21.dp), Color.White) }
             }
@@ -447,6 +449,18 @@ internal fun CoverButton(
         .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
         .padding(6.dp).then(surface).indication(interaction, ripple(bounded = false, color = Color.White)),
         contentAlignment = Alignment.Center, content = { icon() })
+}
+
+@Composable
+internal fun CoverPickupButton(onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(Modifier.size(48.dp).testTag("coverPickup").semantics { contentDescription = "出示取票码" }
+        .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
+        .padding(6.dp).clip(CircleShape).background(colors.amber)
+        .indication(interaction, ripple(bounded = false, color = Color.Black)),
+        contentAlignment = Alignment.Center) {
+        QrGlyph(Modifier.size(19.dp), Color.Black)
+    }
 }
 
 @Composable
